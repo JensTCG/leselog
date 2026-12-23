@@ -69,7 +69,7 @@ export function renderStatistik(buecher, jahr) {
   return `
     <div class="abschnitt-kopf">
       <h2>${esc(titel)}</h2>
-      <span class="klein">${amLesen.length ? amLesen.length + ' am Lesen' : ''}</span>
+      <span class="klein">${amLesen.length ? amLesen.length + ' am Lesen / Hören' : ''}</span>
     </div>
 
     <div class="kpi-grid">

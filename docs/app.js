@@ -8,6 +8,10 @@ import { renderStatistik } from './stats.js';
 const VERSION = '1.0';
 const FORMATE = ['Buch Analog', 'Buch Digital', 'Hörbuch', 'Manga'];
 const STATI = ['Am Lesen', 'Beendet', 'Geplant', 'Abgebrochen'];
+const STATUS_LABEL = {
+  'Am Lesen': 'Am Lesen / Am Hören',
+};
+const statusLabel = st => STATUS_LABEL[st] || st;
 const FORMAT_KURZ = {
   'Buch Analog': 'Analog',
   'Buch Digital': 'Digital',
@@ -345,7 +349,7 @@ function renderOben() {
 
   const aktivFilter = (filterFormat !== 'alle' ? 1 : 0) + (sortierung !== 'neueste' ? 1 : 0);
   const statusChips = ['alle', ...STATI].map(st =>
-    `<button class="chip ${filterStatus === st ? 'aktiv' : ''}" data-status="${esc(st)}">${st === 'alle' ? 'Alle' : esc(st)}</button>`
+    `<button class="chip ${filterStatus === st ? 'aktiv' : ''}" data-status="${esc(st)}">${st === 'alle' ? 'Alle' : esc(statusLabel(st))}</button>`
   ).join('');
 
   $('#oben').innerHTML = `
@@ -438,7 +442,7 @@ function renderBuchKarte(b) {
         <div class="lsub">${esc(b.autor || 'Unbekannt')} · ${esc(FORMAT_KURZ[b.format] || b.format)}${info ? ' · ' + esc(info) : ''}</div>
       </div>
       <div class="liste-rechts">
-        <span>${esc(b.status)}</span>
+        <span>${esc(statusLabel(b.status))}</span>
         ${b.bewertung ? `<span class="sterne-klein">${sterneText(b.bewertung)}</span>` : ''}
       </div>
     </button>`;
@@ -454,7 +458,7 @@ function renderBuchKarte(b) {
       <div class="ktitel">${esc(b.titel)}</div>
       <div class="kautor">${esc(b.autor || '–')}</div>
       <div class="kfuss">
-        <span>${esc(info || b.status)}</span>
+        <span>${esc(info || statusLabel(b.status))}</span>
         ${b.bewertung ? `<span class="sterne-klein">${'★'.repeat(b.bewertung)}</span>` : ''}
       </div>
     </div>
@@ -492,7 +496,7 @@ function renderBuecherListe() {
     const rest = liste.filter(b => b.status !== 'Am Lesen');
     $('#inhalt').innerHTML = entwurfHtml +
       (aktiv.length ? `<section class="abschnitt">
-        <div class="abschnitt-kopf"><h2>Aktuell am Lesen</h2><span class="klein">${aktiv.length}</span></div>
+        <div class="abschnitt-kopf"><h2>Aktuell am Lesen / Hören</h2><span class="klein">${aktiv.length}</span></div>
         <div class="${wrapClass}">${aktiv.map(renderBuchKarte).join('')}</div>
       </section>` : '') +
       (rest.length ? `<section class="abschnitt">
@@ -503,7 +507,7 @@ function renderBuecherListe() {
   }
 
   $('#inhalt').innerHTML = entwurfHtml + `<section class="abschnitt">
-    <div class="abschnitt-kopf"><h2>${filterStatus === 'alle' ? 'Bücher' : esc(filterStatus)}</h2><span class="klein">${liste.length}</span></div>
+    <div class="abschnitt-kopf"><h2>${filterStatus === 'alle' ? 'Bücher' : esc(statusLabel(filterStatus))}</h2><span class="klein">${liste.length}</span></div>
     <div class="${wrapClass}">${liste.map(renderBuchKarte).join('')}</div>
   </section>`;
 }
@@ -615,7 +619,7 @@ function renderDetailOverlay() {
         <h2 class="detail-titel">${esc(b.titel)}</h2>
         <p class="detail-autor">${esc(b.autor || 'Unbekannter Autor')}</p>
         <div class="detail-tags">
-          <span class="tag akzent">${esc(b.status)}</span>
+          <span class="tag akzent">${esc(statusLabel(b.status))}</span>
           <span class="tag">${esc(b.format)}</span>
           ${b.band ? `<span class="tag">Band ${esc(b.band)}</span>` : ''}
         </div>
@@ -625,7 +629,7 @@ function renderDetailOverlay() {
     <div class="feld">
       <label>Status schnell ändern</label>
       <div class="wahl-zeile">
-        ${STATI.map(st => `<button class="chip ${b.status === st ? 'aktiv' : ''}" data-quick-status="${esc(st)}">${esc(st)}</button>`).join('')}
+        ${STATI.map(st => `<button class="chip ${b.status === st ? 'aktiv' : ''}" data-quick-status="${esc(st)}">${esc(statusLabel(st))}</button>`).join('')}
       </div>
     </div>
 
@@ -747,7 +751,7 @@ function renderEditorOverlay() {
       <div class="feld">
         <label>Status</label>
         <div class="wahl-zeile">
-          ${STATI.map(st => `<button type="button" class="chip ${b.status === st ? 'aktiv' : ''}" data-ed-status="${esc(st)}">${esc(st)}</button>`).join('')}
+          ${STATI.map(st => `<button type="button" class="chip ${b.status === st ? 'aktiv' : ''}" data-ed-status="${esc(st)}">${esc(statusLabel(st))}</button>`).join('')}
         </div>
       </div>
 
