@@ -94,22 +94,31 @@ export function erkenneReiheUndBand(titel) {
   // Explizite Marker: "One Piece, Band 105", "Berserk Vol. 3", "Chainsaw Man #12", "Titel (Bd. 2)"
   const explizit = s.match(/^(.+?)\s*[-–—:,(\[]*\s*(?:Band|Bd\.?|Vol\.?|Volume|Teil|Buch|Nr\.?|#)\s*0*(\d{1,3})\s*[)\]]?(?:\s*[-–—:]\s*.*)?$/i);
   if (explizit) {
-    const reihe = explizit[1].replace(/[-–—:,(\[]+\s*$/, '').trim();
+    const reihe = explizit[1].replace(/[-–—:,(\[.]+$/g, '').trim();
     if (/[a-zA-ZäöüÄÖÜß]{2}/.test(reihe)) {
       return { reihe, band: explizit[2] };
     }
   }
 
-  // Zahl am Ende: "BLAME! Master Edition 4", "One Piece 105", "Jujutsu Kaisen 0" (keine 4-stelligen Jahreszahlen)
-  const ende = s.match(/^(.+?)\s+0*(\d{1,3})$/);
+  // Zahl am Ende: "BLAME! Master Edition 4", "Bakuman.01", "Bakuman. 01", "One Piece 105", "Jujutsu Kaisen 0"
+  const ende = s.match(/^(.+?)(?:\s+|[.\-_]+)\s*0*(\d{1,3})$/);
   if (ende) {
-    const reihe = ende[1].replace(/[-–—:,]+\s*$/, '').trim();
+    const reihe = ende[1].replace(/[-–—:,.\s]+$/g, '').trim();
     if (/[a-zA-ZäöüÄÖÜß]{2}/.test(reihe)) {
       return { reihe, band: ende[2] };
     }
   }
 
   return { reihe: '', band: '' };
+}
+
+function bereinigeSuchbegriff(text) {
+  return String(text || '')
+    .replace(/([a-zA-ZäöüÄÖÜß])[.\-_#]+(\d)/g, '$1 $2')
+    .replace(/\b0+(\d+)\b/g, '$1')
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 const GENRE_DE = {
@@ -166,6 +175,8 @@ function extrahiereSeitenAusText(text) {
 function waehleItunesGenre(r, format = '') {
   const ignorieren = new Set(['books', 'bücher', 'ebooks', 'audiobooks', 'hörbücher']);
   if (Array.isArray(r.genres)) {
+    const manga = r.genres.find(g => /^manga$/i.test(String(g || '').trim()));
+    if (manga) return 'Manga';
     const spezifisch = r.genres.find(g => g && !ignorieren.has(String(g).toLowerCase()));
     if (spezifisch) return normalisiereGenre(spezifisch, format);
   }
@@ -236,8 +247,20 @@ async function sucheGoogleBooks(abfrage, format = '') {
   }).filter(b => b.titel);
 }
 
+function waehleOpenLibraryGenre(subjects, format = '') {
+  if (!Array.isArray(subjects) || !subjects.length) return '';
+  if (subjects.some(s => /\bmanga\b/i.test(String(s || '')))) return 'Manga';
+  const muell = /:|bestseller|daisy|accessible|in library|overdrive|reading level|large type|award|winner|translations into/i;
+  const gut = subjects.find(s => {
+    const t = String(s || '').trim();
+    return t && t.length <= 36 && !muell.test(t);
+  });
+  return gut ? normalisiereGenre(gut, format) : '';
+}
+
 async function sucheOpenLibrary(abfrage, format = '') {
-  const url = 'https://openlibrary.org/search.json?q=' + encodeURIComponent(abfrage) + '&limit=6&fields=title,author_name,number_of_pages_median,subject,language,first_publish_year,cover_i,publisher';
+  const sauber = bereinigeSuchbegriff(abfrage) || String(abfrage || '').trim();
+  const url = 'https://openlibrary.org/search.json?q=' + encodeURIComponent(sauber) + '&limit=8&fields=title,author_name,number_of_pages_median,subject,language,first_publish_year,cover_i,publisher';
   const r = await fetch(url);
   if (!r.ok) return [];
   const d = await r.json();
@@ -258,7 +281,7 @@ async function sucheOpenLibrary(abfrage, format = '') {
       reihe,
       band,
       seiten: (seitenRoh >= 10 && seitenRoh <= 5000) ? seitenRoh : 0,
-      genre: normalisiereGenre(Array.isArray(doc.subject) ? doc.subject[0] : '', format),
+      genre: waehleOpenLibraryGenre(doc.subject, format),
       sprache: SPRACHEN[langCode] || '',
       jahr: doc.first_publish_year ? String(doc.first_publish_year) : '',
       verlag: Array.isArray(doc.publisher) ? doc.publisher[0] : '',
@@ -270,7 +293,9 @@ async function sucheOpenLibrary(abfrage, format = '') {
 function normalisiereSchluessel(text) {
   return String(text || '')
     .toLowerCase()
+    .replace(/([a-zäöüß])[.\-_#]+(\d)/g, '$1 $2')
     .replace(/\b(?:band|bd|vol|volume|teil|nr)\.?\s*/g, '')
+    .replace(/\b0+(\d+)\b/g, '$1')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
@@ -298,15 +323,23 @@ export async function sucheBuecher(abfrage, format = '') {
   ]);
   const alle = quellen.flatMap(r => (r.status === 'fulfilled' ? r.value : []));
 
-  // Gleiche Bücher aus verschiedenen Quellen zusammenführen (z. B. Cover von Apple + Seitenzahl von Google/Open Library)
+  // Gleiche Bücher aus verschiedenen Quellen zusammenführen (z. B. Cover von Apple + Seitenzahl von Open Library / Google)
   const nachKey = new Map();
   for (const item of alle) {
-    const key = normalisiereSchluessel(item.titel) + '|' + normalisiereSchluessel(item.autor);
-    const vorhanden = nachKey.get(key);
+    const titelKey = normalisiereSchluessel(item.titel);
+    const autorKey = normalisiereSchluessel(item.autor);
+    // Erst nach exaktem Titel + passendem Autor suchen (fängt auch "Obata & Ohba" vs "Ohba, Obata" ab)
+    let vorhanden = null;
+    for (const v of nachKey.values()) {
+      if (normalisiereSchluessel(v.titel) === titelKey && autorPasst(v.autor, item.autor)) {
+        vorhanden = v;
+        break;
+      }
+    }
     if (vorhanden) {
       fuehreTrefferZusammen(vorhanden, item);
     } else {
-      nachKey.set(key, { ...item });
+      nachKey.set(titelKey + '|' + autorKey + '|' + nachKey.size, { ...item });
     }
   }
 
@@ -336,34 +369,40 @@ export async function ergaenzeBuchinfos(buch) {
   const erkannt = erkenneReiheUndBand(titel);
   const zielBand = String(buch?.band || erkannt.band || '').trim();
   const zielNorm = normalisiereSchluessel(titel);
-  const q = autor ? `${titel} ${autor}` : titel;
+  const sauberTitel = bereinigeSuchbegriff(titel) || titel;
+  const qMitAutor = autor ? `${sauberTitel} ${bereinigeSuchbegriff(autor)}` : sauberTitel;
   const media = format === 'Hörbuch' ? 'audiobook' : 'ebook';
 
+  // Open Library funktioniert am zuverlässigsten mit bereinigtem Titel (ohne & oder führende Nullen)
   const anfragen = [
-    sucheGoogleBooks(q, format),
-    sucheOpenLibrary(q, format),
+    sucheOpenLibrary(sauberTitel, format),
+    sucheGoogleBooks(sauberTitel, format),
   ];
   if (!buch?.cover || !buch?.autor || !buch?.genre) {
-    anfragen.push(sucheItunes(q, media, 'de', format));
+    anfragen.push(sucheItunes(qMitAutor, media, 'de', format));
   }
   const quellen = await Promise.allSettled(anfragen);
   let kandidaten = quellen.flatMap(r => (r.status === 'fulfilled' ? r.value : []));
 
   const passt = k => {
     const kn = normalisiereSchluessel(k.titel);
-    const titelAehnlich = kn === zielNorm || kn.includes(zielNorm) || zielNorm.includes(kn);
+    const exakt = kn === zielNorm;
+    const titelAehnlich = exakt || kn.includes(zielNorm) || zielNorm.includes(kn);
     if (!titelAehnlich) return false;
     if (zielBand && k.band && String(k.band) !== zielBand) return false;
-    if (!autorPasst(autor, k.autor)) return false;
+    // Wenn Bandnummer gesucht wird, Sammelboxen ("#1-20") ausschließen
+    if (zielBand && /\b\d+\s*[-–]\s*\d+\b/.test(k.titel)) return false;
+    // Bei exaktem Titel-Treffer auch andere Schreibweisen des Autors (z. B. japanisch) zulassen
+    if (!exakt && !autorPasst(autor, k.autor)) return false;
     return true;
   };
 
   let passend = kandidaten.filter(passt);
 
-  // Fallback: Falls mit Autor keine Seitenzahl gefunden wurde, gezielt nur nach Titel bei Google Books suchen
+  // Fallback: Falls noch keine Seitenzahl da ist und ein Autor bekannt ist, auch mit Titel + Nachname suchen
   if (!passend.some(k => k.seiten) && autor) {
     try {
-      const extra = await sucheGoogleBooks(titel, format);
+      const extra = await sucheOpenLibrary(qMitAutor, format);
       kandidaten = kandidaten.concat(extra);
       passend = kandidaten.filter(passt);
     } catch {}
@@ -373,9 +412,13 @@ export async function ergaenzeBuchinfos(buch) {
   if (erkannt.reihe) erg.reihe = erkannt.reihe;
   if (erkannt.band) erg.band = erkannt.band;
 
-  // Zuerst nur streng passende Treffer auswerten (korrekte Daten!)
-  // Treffer mit exakter Sprache Deutsch bevorzugen
-  passend.sort((a, b) => Number(b.sprache === 'Deutsch') - Number(a.sprache === 'Deutsch'));
+  // Exakte Titel-Treffer & deutsche Ausgaben bevorzugen
+  passend.sort((a, b) => {
+    const aExakt = Number(normalisiereSchluessel(a.titel) === zielNorm);
+    const bExakt = Number(normalisiereSchluessel(b.titel) === zielNorm);
+    if (aExakt !== bExakt) return bExakt - aExakt;
+    return Number(b.sprache === 'Deutsch') - Number(a.sprache === 'Deutsch');
+  });
 
   for (const k of passend) {
     if (!erg.autor && k.autor) erg.autor = k.autor;

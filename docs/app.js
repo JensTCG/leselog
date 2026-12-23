@@ -856,9 +856,6 @@ function renderEditorOverlay() {
 
   const min = dauerZuMin(b.dauer);
 
-  const googleQ = b.titel ? `${b.titel}${b.autor ? ' ' + b.autor : ''} Seitenanzahl` : '';
-  const googleUrl = googleQ ? 'https://www.google.com/search?q=' + encodeURIComponent(googleQ) : '';
-
   $('#dbody').innerHTML = `
     <div class="suche-box">
       <h3>Buchsuche (Titel, Autor oder ISBN)</h3>
@@ -868,7 +865,6 @@ function renderEditorOverlay() {
       </div>
       ${b.titel ? `<div class="suche-aktionen">
         <button type="button" class="chip" id="btn-infos-suchen">Fehlende Infos suchen</button>
-        <a class="chip" href="${esc(googleUrl)}" target="_blank" rel="noopener noreferrer">Bei Google suchen ↗</a>
       </div>` : ''}
       ${overlay.suchStatus ? `<p class="klein" style="margin:8px 0 0">${esc(overlay.suchStatus)}</p>` : ''}
       ${overlay.suchTreffer.length ? `<div class="treffer-liste">
@@ -1054,7 +1050,7 @@ async function ergaenzeFehlendeInfosImEditor(automatisch = false) {
   const btn = $('#btn-infos-suchen');
   if (btn) { btn.disabled = true; btn.textContent = 'Suche Infos …'; }
   if (!automatisch) {
-    overlay.suchStatus = 'Suche fehlende Infos (Google Books, Open Library, Apple Books) …';
+    overlay.suchStatus = 'Suche fehlende Infos …';
     renderOverlay();
   }
   try {
@@ -1083,7 +1079,7 @@ async function ergaenzeFehlendeInfosImEditor(automatisch = false) {
     } else {
       overlay.suchStatus = automatisch
         ? `„${b.titel}“ übernommen ✓`
-        : 'Keine weiteren Infos in den Buch-Datenbanken gefunden – nutze ggf. „Bei Google suchen ↗“.';
+        : 'Keine weiteren Infos in den Buch-Datenbanken gefunden.';
       renderOverlay();
     }
   } catch {
