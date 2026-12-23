@@ -4,7 +4,7 @@ const esc = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0)
 const zahl = n => Number(n || 0).toLocaleString('de-DE');
 const dez = (n, stellen = 1) => Number(n || 0).toLocaleString('de-DE', { maximumFractionDigits: stellen });
 
-const FORMATE = ['Buch Analog', 'Buch Digital', 'Hörbuch', 'Manga'];
+const FORMATE = ['Buch Analog', 'Buch Digital', 'Hörbuch', 'Comic', 'Manga'];
 const MONATE = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
 
 export function renderStatistik(buecher, jahr) {
@@ -30,10 +30,13 @@ export function renderStatistik(buecher, jahr) {
     : 0;
 
   // Rekorde (analog zur Zusammenfassung)
-  const buecherMitSeiten = beendet.filter(b => b.seiten > 0 && b.format !== 'Manga');
+  const buecherMitSeiten = beendet.filter(b => b.seiten > 0 && b.format !== 'Manga' && b.format !== 'Comic');
+  const comicMitSeiten = beendet.filter(b => b.seiten > 0 && b.format === 'Comic');
   const mangaMitSeiten = beendet.filter(b => b.seiten > 0 && b.format === 'Manga');
   const laengstesBuch = buecherMitSeiten.reduce((a, b) => (!a || b.seiten > a.seiten ? b : a), null);
   const kuerzestesBuch = buecherMitSeiten.reduce((a, b) => (!a || b.seiten < a.seiten ? b : a), null);
+  const laengsterComic = comicMitSeiten.reduce((a, b) => (!a || b.seiten > a.seiten ? b : a), null);
+  const kuerzesterComic = comicMitSeiten.reduce((a, b) => (!a || b.seiten < a.seiten ? b : a), null);
   const laengsterManga = mangaMitSeiten.reduce((a, b) => (!a || b.seiten > a.seiten ? b : a), null);
   const kuerzesterManga = mangaMitSeiten.reduce((a, b) => (!a || b.seiten < a.seiten ? b : a), null);
 
@@ -79,7 +82,7 @@ export function renderStatistik(buecher, jahr) {
       </div>
       <div class="kpi">
         <div class="kpi-wert">${zahl(seitenBuecherManga)}</div>
-        <div class="kpi-label">Seiten (Bücher &amp; Manga)</div>
+        <div class="kpi-label">Seiten (Bücher, Comic &amp; Manga)</div>
       </div>
       <div class="kpi">
         <div class="kpi-wert">${dez(hoerbuchStd)} h</div>
@@ -122,6 +125,8 @@ export function renderStatistik(buecher, jahr) {
       <table class="info-tabelle" style="margin:0;border-top:0">
         <tr><th>Längstes Buch</th><td>${laengstesBuch ? `${zahl(laengstesBuch.seiten)} S. <span class="klein">(${esc(laengstesBuch.titel)})</span>` : '–'}</td></tr>
         <tr><th>Kürzestes Buch</th><td>${kuerzestesBuch ? `${zahl(kuerzestesBuch.seiten)} S. <span class="klein">(${esc(kuerzestesBuch.titel)})</span>` : '–'}</td></tr>
+        <tr><th>Längster Comic</th><td>${laengsterComic ? `${zahl(laengsterComic.seiten)} S. <span class="klein">(${esc(laengsterComic.titel)})</span>` : '–'}</td></tr>
+        <tr><th>Kürzester Comic</th><td>${kuerzesterComic ? `${zahl(kuerzesterComic.seiten)} S. <span class="klein">(${esc(kuerzesterComic.titel)})</span>` : '–'}</td></tr>
         <tr><th>Längster Manga</th><td>${laengsterManga ? `${zahl(laengsterManga.seiten)} S. <span class="klein">(${esc(laengsterManga.titel)})</span>` : '–'}</td></tr>
         <tr><th>Kürzester Manga</th><td>${kuerzesterManga ? `${zahl(kuerzesterManga.seiten)} S. <span class="klein">(${esc(kuerzesterManga.titel)})</span>` : '–'}</td></tr>
       </table>

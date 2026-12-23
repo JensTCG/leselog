@@ -158,6 +158,7 @@ function normalisiereGenre(genre, format = '') {
   if (!g) return '';
   const low = g.toLowerCase();
   if (format === 'Manga' && (low.includes('comic') || low.includes('graphic novel'))) return 'Manga';
+  if (format === 'Comic' && (low.includes('comic') || low.includes('graphic novel'))) return 'Comic';
   if (GENRE_DE[low]) return GENRE_DE[low];
   // Google Books nutzt manchmal "Fiction / Fantasy / General"
   const teile = g.split('/').map(s => s.trim()).filter(Boolean);
@@ -166,6 +167,7 @@ function normalisiereGenre(genre, format = '') {
       const tLow = teile[i].toLowerCase();
       if (tLow === 'general') continue;
       if (format === 'Manga' && (tLow.includes('comic') || tLow.includes('graphic novel'))) return 'Manga';
+      if (format === 'Comic' && (tLow.includes('comic') || tLow.includes('graphic novel'))) return 'Comic';
       if (GENRE_DE[tLow]) return GENRE_DE[tLow];
       return teile[i];
     }
@@ -259,6 +261,7 @@ async function sucheGoogleBooks(abfrage, format = '') {
 function waehleOpenLibraryGenre(subjects, format = '') {
   if (!Array.isArray(subjects) || !subjects.length) return '';
   if (subjects.some(s => /\bmanga\b/i.test(String(s || '')))) return 'Manga';
+  if (subjects.some(s => /\bcomics?\b|graphic novel/i.test(String(s || '')))) return format === 'Manga' ? 'Manga' : 'Comic';
   const muell = /:|bestseller|daisy|accessible|in library|overdrive|reading level|large type|award|winner|translations into/i;
   const gut = subjects.find(s => {
     const t = String(s || '').trim();
@@ -391,10 +394,11 @@ async function sucheDnb(abfrage, format = '') {
     if (ddc.startsWith('741.5') && origLang === 'jpn') {
       genre = 'Manga';
     } else if (ddc.startsWith('741.5')) {
-      genre = format === 'Manga' ? 'Manga' : 'Comic / Manga';
+      genre = format === 'Manga' ? 'Manga' : 'Comic';
     } else {
       const gattungen = [...alle('655'), ...alle('650')].map(f => f.sub.a?.[0] || '').filter(Boolean);
       if (gattungen.some(g => /\bmanga\b/i.test(g))) genre = 'Manga';
+      else if (gattungen.some(g => /\bcomic/i.test(g))) genre = format === 'Manga' ? 'Manga' : 'Comic';
       else if (gattungen.length) genre = normalisiereGenre(gattungen[0], format);
     }
 

@@ -6,7 +6,7 @@ import { URL_MUSTER, ladeDaten, sendeAktion, sucheBuecher, sucheCover, ergaenzeB
 import { renderStatistik } from './stats.js';
 
 const VERSION = '1.0';
-const FORMATE = ['Buch Analog', 'Buch Digital', 'Hörbuch', 'Manga'];
+const FORMATE = ['Buch Analog', 'Buch Digital', 'Hörbuch', 'Comic', 'Manga'];
 const STATI = ['Am Lesen', 'Beendet', 'Geplant', 'Abgebrochen'];
 const STATUS_LABEL = {
   'Am Lesen': 'Am Lesen / Am Hören',
@@ -16,6 +16,7 @@ const FORMAT_KURZ = {
   'Buch Analog': 'Analog',
   'Buch Digital': 'Digital',
   'Hörbuch': 'Hörbuch',
+  'Comic': 'Comic',
   'Manga': 'Manga',
 };
 
@@ -1072,9 +1073,15 @@ async function ergaenzeFehlendeInfosImEditor(automatisch = false) {
     if (!b.genre && erg.genre) { b.genre = erg.genre; gefuellt.push('Genre'); }
     if (!b.sprache && erg.sprache) { b.sprache = erg.sprache; gefuellt.push('Sprache'); }
     if (!b.cover && erg.cover) { b.cover = erg.cover; gefuellt.push('Cover'); }
-    if (overlay.neu && b.format === 'Buch Analog' && /manga/i.test(b.genre || '')) {
-      b.format = 'Manga';
-      gefuellt.push('Format');
+    if (overlay.neu && b.format === 'Buch Analog') {
+      const g = b.genre || '';
+      if (/\bmanga\b/i.test(g) && !/\bcomic\b/i.test(g)) {
+        b.format = 'Manga';
+        gefuellt.push('Format');
+      } else if (/\bcomic/i.test(g) && !/\bmanga\b/i.test(g)) {
+        b.format = 'Comic';
+        gefuellt.push('Format');
+      }
     }
 
     if (gefuellt.length) {
@@ -1369,8 +1376,10 @@ $('#dbody').addEventListener('click', e => {
         if (t.sprache) overlay.buch.sprache = t.sprache;
         if (t.cover) overlay.buch.cover = t.cover;
         if (overlay.neu && overlay.buch.format === 'Buch Analog') {
+          const g = t.genre || '';
           if (t.quelle === 'Apple Hörbücher') overlay.buch.format = 'Hörbuch';
-          else if (/manga/i.test(t.genre || '')) overlay.buch.format = 'Manga';
+          else if (/\bmanga\b/i.test(g) && !/\bcomic\b/i.test(g)) overlay.buch.format = 'Manga';
+          else if (/\bcomic/i.test(g) && !/\bmanga\b/i.test(g)) overlay.buch.format = 'Comic';
         }
         overlay.suchTreffer = [];
         const fehltInfos = !overlay.buch.seiten || !overlay.buch.sprecher || !overlay.buch.genre || !overlay.buch.cover || !overlay.buch.autor;
