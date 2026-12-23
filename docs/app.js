@@ -102,13 +102,30 @@ function zeigeMeldung(text, istFehler = false) {
 addEventListener('error', e => zeigeMeldung(`Fehler: ${e.message}`, true));
 addEventListener('unhandledrejection', e => zeigeMeldung(`Fehler: ${e.reason?.message || e.reason}`, true));
 
-function setzeDesign(d) {
+function wendeDesignAn(d) {
   design = d || '';
   merke('design', design);
   if (design) document.documentElement.dataset.theme = design;
   else delete document.documentElement.dataset.theme;
   const meta = $('meta[name="theme-color"]');
   if (meta) meta.content = getComputedStyle(document.body).backgroundColor;
+}
+
+function setzeDesign(d, knopf) {
+  const anwenden = () => { wendeDesignAn(d); if (overlay) renderOverlay(); };
+  if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches || !knopf) {
+    return anwenden();
+  }
+  const r = knopf.getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const rad = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const vt = document.startViewTransition(anwenden);
+  vt.ready.then(() => {
+    document.documentElement.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${rad}px at ${x}px ${y}px)`] },
+      { duration: 360, easing: 'cubic-bezier(.22, 1, .36, 1)', pseudoElement: '::view-transition-new(root)' }
+    );
+  }).catch(() => {});
 }
 
 // ---------- Funken-Animation beim Speichern ----------
@@ -861,6 +878,7 @@ function renderEinstOverlay() {
         <button class="chip ${design === '' ? 'aktiv' : ''}" data-design="">System</button>
         <button class="chip ${design === 'light' ? 'aktiv' : ''}" data-design="light">Hell</button>
         <button class="chip ${design === 'dark' ? 'aktiv' : ''}" data-design="dark">Dunkel</button>
+        <button class="chip ${design === 'special' ? 'aktiv' : ''}" data-design="special">Special</button>
       </div>
     </div>
 
@@ -1076,7 +1094,7 @@ $('#dbody').addEventListener('click', e => {
 
   // Einstellungen: Design & Darstellung
   const dg = e.target.closest('[data-design]');
-  if (dg) { setzeDesign(dg.dataset.design); renderOverlay(); return; }
+  if (dg) { setzeDesign(dg.dataset.design, dg); return; }
   const dr = e.target.closest('[data-darst]');
   if (dr) { darstellung = dr.dataset.darst; merke('darstellung', darstellung); renderOverlay(); render(); }
 });
