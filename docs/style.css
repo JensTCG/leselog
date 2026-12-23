@@ -1372,6 +1372,54 @@ main {
   width: 72px;
   height: 72px;
 }
+.cover-auswahl-wrap {
+  margin-top: 10px;
+}
+.cover-auswahl-wrap .klein {
+  margin: 0 0 6px;
+}
+.cover-auswahl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (min-width: 560px) {
+  .cover-auswahl {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.cover-opt {
+  border: 2px solid var(--line);
+  background: var(--card);
+  padding: 5px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  min-width: 0;
+}
+.cover-opt.aktiv {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.cover-opt img {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  display: block;
+  background: var(--ph);
+}
+.cover-opt img.quadrat {
+  aspect-ratio: 1 / 1;
+}
+.cover-opt span {
+  font: 400 11px var(--mono);
+  color: var(--muted);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
 
 /* ---------- Buttons ---------- */
 .btn-haupt {

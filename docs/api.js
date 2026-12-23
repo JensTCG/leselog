@@ -460,9 +460,20 @@ function normalisiereSchluessel(text) {
     .trim();
 }
 
+function fuegeCoverOptionHinzu(ziel, url, quelle = '', jahr = '') {
+  const sauber = normalisiereCoverUrl(url);
+  if (!sauber) return;
+  if (!Array.isArray(ziel.coverOptionen)) ziel.coverOptionen = [];
+  if (!ziel.coverOptionen.some(c => c.url === sauber)) {
+    ziel.coverOptionen.push({ url: sauber, quelle, jahr });
+  }
+}
+
 function fuehreTrefferZusammen(ziel, quelle) {
   // DNB-Seitenzahlen (exakte deutsche Ausgabe) bevorzugen, falls vorhanden
   if (quelle.seiten && (!ziel.seiten || quelle.quelle === 'DNB')) ziel.seiten = quelle.seiten;
+  fuegeCoverOptionHinzu(ziel, ziel.cover, ziel.quelle, ziel.jahr);
+  fuegeCoverOptionHinzu(ziel, quelle.cover, quelle.quelle, quelle.jahr);
   if (!ziel.cover && quelle.cover) ziel.cover = quelle.cover;
   if (!ziel.autor && quelle.autor) ziel.autor = quelle.autor;
   if (!ziel.sprecher && quelle.sprecher) ziel.sprecher = quelle.sprecher;
@@ -503,7 +514,9 @@ export async function sucheBuecher(abfrage, format = '') {
     if (vorhanden) {
       fuehreTrefferZusammen(vorhanden, item);
     } else {
-      nachKey.set(titelKey + '|' + autorKey + '|' + nachKey.size, { ...item });
+      const neu = { ...item };
+      fuegeCoverOptionHinzu(neu, neu.cover, neu.quelle, neu.jahr);
+      nachKey.set(titelKey + '|' + autorKey + '|' + nachKey.size, neu);
     }
   }
 
@@ -604,6 +617,78 @@ export async function ergaenzeBuchinfos(buch) {
   }
 
   return erg;
+}
+
+export async function sucheCoverAuswahl(buch) {
+  const titel = String(buch?.titel || '').trim();
+  if (!titel) return [];
+  const autor = String(buch?.autor || '').trim();
+  const sprache = String(buch?.sprache || '').trim();
+  const istDeutsch = !sprache || /deutsch/i.test(sprache);
+  const istHoerbuch = buch?.format === 'Hörbuch';
+  const erkannt = erkenneReiheUndBand(titel);
+  const zielBand = String(buch?.band || erkannt.band || '').trim();
+  const zielNorm = normalisiereSchluessel(titel);
+  const hauptNorm = normalisiereSchluessel(titel.split(/\s*[:]\s*/)[0]);
+  const q = autor ? `${titel} ${autor}` : titel;
+
+  const passtCover = t => {
+    if (!t?.cover) return false;
+    const kn = normalisiereSchluessel(t.titel);
+    if (!kn || kn.length < 2) return false;
+    const exakt = kn === zielNorm || kn === hauptNorm;
+    const titelAehnlich = exakt || kn.includes(zielNorm) || zielNorm.includes(kn) || (hauptNorm.length >= 4 && (kn.includes(hauptNorm) || hauptNorm.includes(kn)));
+    if (!titelAehnlich) return false;
+    if (zielBand) {
+      if (t.band && String(t.band) !== zielBand) return false;
+      if (!t.band && !new RegExp(`\\b${zielBand}\\b`).test(kn)) return false;
+      if (/\b\d+\s*[-–]\s*\d+\b/.test(t.titel)) return false;
+    }
+    if (autor && !exakt && !autorPasst(autor, t.autor)) return false;
+    return true;
+  };
+
+  const media = istHoerbuch ? 'audiobook' : 'ebook';
+  const anfragen = [
+    sucheItunes(q, media, istDeutsch ? 'de' : 'us', buch?.format || ''),
+    sucheGoogleBooks(q, buch?.format || ''),
+    sucheOpenLibrary(q, buch?.format || ''),
+  ];
+  if (istDeutsch && !istHoerbuch) {
+    anfragen.push(sucheDnb(titel, buch?.format || ''));
+  }
+  if (autor) {
+    anfragen.push(sucheItunes(titel, media, istDeutsch ? 'de' : 'us', buch?.format || ''));
+    anfragen.push(sucheGoogleBooks(titel, buch?.format || ''));
+  }
+
+  const quellen = await Promise.allSettled(anfragen);
+  const passend = quellen
+    .flatMap(r => (r.status === 'fulfilled' ? r.value : []))
+    .filter(passtCover);
+
+  passend.sort((a, b) => {
+    const aExakt = Number(normalisiereSchluessel(a.titel) === zielNorm);
+    const bExakt = Number(normalisiereSchluessel(b.titel) === zielNorm);
+    if (aExakt !== bExakt) return bExakt - aExakt;
+    if (istDeutsch) {
+      const aDe = Number(/deutsch/i.test(a.sprache || ''));
+      const bDe = Number(/deutsch/i.test(b.sprache || ''));
+      if (aDe !== bDe) return bDe - aDe;
+    }
+    return 0;
+  });
+
+  const gesehen = new Set();
+  const auswahl = [];
+  for (const t of passend) {
+    const url = normalisiereCoverUrl(t.cover);
+    if (!url || gesehen.has(url)) continue;
+    gesehen.add(url);
+    auswahl.push({ url, quelle: t.quelle || '', jahr: t.jahr || '' });
+    if (auswahl.length >= 12) break;
+  }
+  return auswahl;
 }
 
 export async function sucheCover(buch) {

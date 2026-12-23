@@ -2,7 +2,7 @@
 // Enthält absichtlich keine Tabellen-ID, Script-Adresse oder Schlüssel:
 // beides kommt per QR-Code aus der Tabelle („Leselog → Einrichten“) und bleibt nur auf diesem Gerät.
 
-import { URL_MUSTER, ladeDaten, sendeAktion, sucheBuecher, sucheCover, ergaenzeBuchinfos, normalisiereCoverUrl } from './api.js';
+import { URL_MUSTER, ladeDaten, sendeAktion, sucheBuecher, sucheCover, sucheCoverAuswahl, ergaenzeBuchinfos, normalisiereCoverUrl } from './api.js';
 import { renderStatistik } from './stats.js';
 
 const VERSION = '1.0';
@@ -856,7 +856,7 @@ function oeffneEditor(buch = null, istNeu = true) {
     notizen: '',
     cover: '',
   };
-  oeffneOverlay({ typ: 'editor', buch: kopie, neu: istNeu, suchTreffer: [], suchStatus: '' }, !overlay);
+  oeffneOverlay({ typ: 'editor', buch: kopie, neu: istNeu, suchTreffer: [], suchStatus: '', coverOptionen: [] }, !overlay);
 }
 
 function renderEditorOverlay() {
@@ -1005,6 +1005,7 @@ function renderEditorOverlay() {
           <button type="button" class="chip" id="btn-cover-suchen">Suchen</button>
         </div>
         <div id="cover-vorschau-wrap">${renderCoverVorschau(b.cover, b.format === 'Hörbuch')}</div>
+        ${renderCoverAuswahl(overlay.coverOptionen, b.cover, b.format === 'Hörbuch')}
       </div>
 
       <div class="feld">
@@ -1030,6 +1031,22 @@ function renderCoverVorschau(url, istQuadrat = false) {
   return `<div class="cover-vorschau"><img src="${esc(sauber)}" alt="Cover" referrerpolicy="no-referrer" data-cover-format="1" class="${istQuadrat ? 'quadrat' : ''}"><button type="button" class="chip" id="btn-cover-weg">Cover entfernen</button></div>`;
 }
 
+function renderCoverAuswahl(optionen, aktuellUrl, istQuadrat = false) {
+  if (!Array.isArray(optionen) || optionen.length < 2) return '';
+  const aktiv = normalisiereCoverUrl(aktuellUrl);
+  return `<div class="cover-auswahl-wrap">
+    <p class="klein">Cover auswählen (${optionen.length} gefunden):</p>
+    <div class="cover-auswahl">
+      ${optionen.map(opt => `
+        <button type="button" class="cover-opt ${opt.url === aktiv ? 'aktiv' : ''}" data-cover-wahl="${esc(opt.url)}">
+          <img src="${esc(opt.url)}" alt="" referrerpolicy="no-referrer" data-cover-opt="1" class="${istQuadrat ? 'quadrat' : ''}">
+          <span>${esc([opt.quelle, opt.jahr].filter(Boolean).join(' · ') || 'Cover')}</span>
+        </button>
+      `).join('')}
+    </div>
+  </div>`;
+}
+
 async function sucheCoverImEditor() {
   if (overlay?.typ !== 'editor') return;
   const b = overlay.buch;
@@ -1040,15 +1057,33 @@ async function sucheCoverImEditor() {
   const btn = $('#btn-cover-suchen');
   if (btn) { btn.disabled = true; btn.textContent = 'Suche …'; }
   try {
-    const url = await sucheCover(b);
+    const gefunden = await sucheCoverAuswahl(b);
     if (overlay?.typ !== 'editor') return;
-    if (url) {
-      b.cover = url;
+    const gesehen = new Set();
+    const liste = [];
+    const aktuell = normalisiereCoverUrl(b.cover);
+    if (aktuell) {
+      gesehen.add(aktuell);
+      liste.push({ url: aktuell, quelle: 'Aktuell', jahr: '' });
+    }
+    for (const opt of gefunden) {
+      if (!opt.url || gesehen.has(opt.url)) continue;
+      gesehen.add(opt.url);
+      liste.push(opt);
+    }
+    overlay.coverOptionen = liste;
+    if (!gefunden.length) {
+      zeigeMeldung('Kein Cover gefunden. Du kannst auch eine Bild-URL einfügen.', true);
+    } else if (liste.length === 1) {
+      b.cover = liste[0].url;
       merkeEntwurfWennNeu();
       renderOverlay();
       zeigeMeldung('Cover gefunden ✓');
     } else {
-      zeigeMeldung('Kein Cover gefunden. Du kannst auch eine Bild-URL einfügen.', true);
+      if (!b.cover) b.cover = liste[0].url;
+      merkeEntwurfWennNeu();
+      renderOverlay();
+      zeigeMeldung(`${liste.length} Cover gefunden – tippe dein gewünschtes Cover an.`);
     }
   } finally {
     const b2 = $('#btn-cover-suchen');
@@ -1371,6 +1406,14 @@ $('#dbody').addEventListener('click', e => {
     if (e.target.closest('#btn-infos-suchen')) { ergaenzeFehlendeInfosImEditor(false); return; }
     if (e.target.closest('#btn-cover-suchen')) { sucheCoverImEditor(); return; }
     if (e.target.closest('#btn-cover-weg')) { overlay.buch.cover = ''; merkeEntwurfWennNeu(); renderOverlay(); return; }
+    const cw = e.target.closest('[data-cover-wahl]');
+    if (cw) {
+      overlay.buch.cover = cw.dataset.coverWahl;
+      merkeEntwurfWennNeu();
+      renderOverlay();
+      zeigeMeldung('Cover ausgewählt ✓');
+      return;
+    }
     const tr = e.target.closest('[data-treffer]');
     if (tr) {
       const t = overlay.suchTreffer[Number(tr.dataset.treffer)];
@@ -1385,6 +1428,7 @@ $('#dbody').addEventListener('click', e => {
         if (t.sprache) overlay.buch.sprache = t.sprache;
         if (t.releasedatum) overlay.buch.releasedatum = t.releasedatum;
         if (t.cover) overlay.buch.cover = t.cover;
+        overlay.coverOptionen = Array.isArray(t.coverOptionen) ? [...t.coverOptionen] : (t.cover ? [{ url: t.cover, quelle: t.quelle || '', jahr: t.jahr || '' }] : []);
         if (overlay.neu && overlay.buch.format === 'Buch Analog') {
           const g = t.genre || '';
           if (t.quelle === 'Apple Hörbücher') overlay.buch.format = 'Hörbuch';
@@ -1478,7 +1522,12 @@ document.addEventListener('load', e => {
 // Fehlerhafte Cover-Bilder automatisch durch den Platzhalter ersetzen
 document.addEventListener('error', e => {
   const img = e.target;
-  if (!(img instanceof HTMLImageElement) || !img.dataset?.coverId) return;
+  if (!(img instanceof HTMLImageElement)) return;
+  if (img.dataset?.coverOpt === '1') {
+    img.closest('.cover-opt')?.remove();
+    return;
+  }
+  if (!img.dataset?.coverId) return;
   const b = findeBuch(img.dataset.coverId) || { titel: img.alt || '', autor: '', format: '' };
   const klein = img.dataset.coverKlein === '1';
   const tpl = document.createElement('template');
