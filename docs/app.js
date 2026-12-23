@@ -39,6 +39,12 @@ const dauerZuMin = s => {
   return Math.round(Number(m[1]) * 60 + Number(m[2]) + Number(m[3] || 0) / 60);
 };
 const sterneText = n => (n > 0 ? '★'.repeat(n) + '☆'.repeat(5 - n) : '');
+const titelHatBand = (titel, band) => {
+  const b = String(band || '').trim();
+  if (!b) return false;
+  const e = b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|[\\s.\\-_#(])0*${e}(?:$|[\\s)\\]:,\\-–—])`, 'i').test(String(titel || ''));
+};
 const neueSyncId = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
 
 // Demo-Daten (basierend auf deinem ersten Eintrag in der Tabelle)
@@ -513,10 +519,11 @@ function renderBuchKarte(b) {
   const quadrat = b.format === 'Hörbuch' ? ' quadrat' : '';
 
   if (darstellung === 'liste') {
+    const zeigeBand = b.band && !titelHatBand(b.titel, b.band);
     return `<button class="liste-item" data-oeffne="${esc(id)}">
       <div class="liste-thumb${quadrat}">${renderBuchCover(b, true)}</div>
       <div class="liste-info">
-        <div class="ltitel">${esc(b.titel)}${b.band ? ' <span class="klein">#' + esc(b.band) + '</span>' : ''}</div>
+        <div class="ltitel">${esc(b.titel)}${zeigeBand ? ' <span class="klein">· Band ' + esc(b.band) + '</span>' : ''}</div>
         <div class="lsub">${esc(b.autor || 'Unbekannt')} · ${esc(FORMAT_KURZ[b.format] || b.format)}${info ? ' · ' + esc(info) : ''}</div>
       </div>
       <div class="liste-rechts">
