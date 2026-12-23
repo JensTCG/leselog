@@ -411,7 +411,7 @@ async function sucheDnb(abfrage, format = '') {
     const jahrMatch = jahrRoh.match(/\b(19|20)\d{2}\b/);
     const isbnRoh = (eins('020', 'a') || eins('020', '9')).replace(/[^0-9Xx]/g, '');
     const isbn = /^(?:\d{13}|\d{9}[\dXx])$/.test(isbnRoh) ? isbnRoh : '';
-    const cover = isbn ? `https://portal.dnb.de/opac/mvb/cover?isbn=${isbn}` : '';
+    const cover = isbn ? `https://www.kulturkaufhaus.de/annotstream/${isbn}/COPL/cover.jpg` : '';
 
     ergebnis.push({
       quelle: 'DNB',
