@@ -193,6 +193,7 @@ function doGet(e) {
           bewertung: leseBewertung_(getVal_(row, idx, 'Bewertung')),
           notizen: getDisp_(disp, idx, 'Notizen'),
           cover: getDisp_(disp, idx, 'Cover'),
+          releasedatum: leseDatum_(getVal_(row, idx, 'Releasedatum'), getDisp_(disp, idx, 'Releasedatum')),
         });
       }
     });
@@ -275,7 +276,7 @@ function speichereBuch_(buch) {
   const info = findeKopf_(blatt);
   if (!info) return { ok: false, error: 'Spaltenüberschrift „Titel“ im Blatt „' + jahr + '“ nicht gefunden.' };
 
-  // Falls ein Cover gespeichert wird und es noch keine Cover-Spalte gibt, rechts anhängen
+  // Falls Cover oder Releasedatum gespeichert werden und die Spalte noch fehlt, rechts anhängen
   if (buch.cover && !info.spalten['Cover']) {
     const neueSp = info.letzteSpalte + 1;
     const quellSp = info.letzteSpalte;
@@ -283,6 +284,15 @@ function speichereBuch_(buch) {
     blatt.getRange(info.kopfZeile, quellSp).copyFormatToRange(blatt, neueSp, neueSp, info.kopfZeile, info.kopfZeile);
     kopfZelle.setValue('Cover');
     info.spalten['Cover'] = neueSp;
+    info.letzteSpalte = neueSp;
+  }
+  if (buch.releasedatum && !info.spalten['Releasedatum']) {
+    const neueSp = info.letzteSpalte + 1;
+    const quellSp = info.letzteSpalte;
+    const kopfZelle = blatt.getRange(info.kopfZeile, neueSp);
+    blatt.getRange(info.kopfZeile, quellSp).copyFormatToRange(blatt, neueSp, neueSp, info.kopfZeile, info.kopfZeile);
+    kopfZelle.setValue('Releasedatum');
+    info.spalten['Releasedatum'] = neueSp;
     info.letzteSpalte = neueSp;
   }
 
@@ -312,6 +322,9 @@ function speichereBuch_(buch) {
   if (info.spalten['Cover']) {
     felder['Cover'] = buch.cover || '';
   }
+  if (info.spalten['Releasedatum']) {
+    felder['Releasedatum'] = buch.releasedatum || '';
+  }
 
   schreibeFelder_(blatt, info, zeile, felder);
   return { ok: true, jahr: jahr, zeile: zeile };
@@ -331,17 +344,18 @@ function aktualisiereFelder_(jahr, zeile, felder) {
     bewertung: 'Bewertung',
     enddatum: 'Enddatum',
     startdatum: 'Startdatum',
+    releasedatum: 'Releasedatum',
     notizen: 'Notizen',
     cover: 'Cover',
   };
   const zuSchreiben = {};
   Object.keys(felder).forEach(k => {
     const spName = mapping[k] || k;
-    if (spName === 'Cover' && felder[k] && !info.spalten['Cover']) {
+    if ((spName === 'Cover' || spName === 'Releasedatum') && felder[k] && !info.spalten[spName]) {
       const neueSp = info.letzteSpalte + 1;
       blatt.getRange(info.kopfZeile, info.letzteSpalte).copyFormatToRange(blatt, neueSp, neueSp, info.kopfZeile, info.kopfZeile);
-      blatt.getRange(info.kopfZeile, neueSp).setValue('Cover');
-      info.spalten['Cover'] = neueSp;
+      blatt.getRange(info.kopfZeile, neueSp).setValue(spName);
+      info.spalten[spName] = neueSp;
       info.letzteSpalte = neueSp;
     }
     if (info.spalten[spName]) zuSchreiben[spName] = felder[k];
@@ -388,7 +402,7 @@ function schreibeFelder_(blatt, info, zeile, felder) {
       return;
     }
 
-    if (name === 'Startdatum' || name === 'Enddatum') {
+    if (name === 'Startdatum' || name === 'Enddatum' || name === 'Releasedatum') {
       const d = parseIsoDatum_(wert);
       if (d) {
         zelle.setValue(d);

@@ -194,6 +194,15 @@ function waehleItunesGenre(r, format = '') {
   return normalisiereGenre(r.primaryGenreName || (Array.isArray(r.genres) ? r.genres[0] : '') || '', format);
 }
 
+function normalisiereReleaseDatum(wert) {
+  const s = String(wert || '').trim();
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const de = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  if (de) return `${de[3]}-${de[2].padStart(2, '0')}-${de[1].padStart(2, '0')}`;
+  return '';
+}
+
 async function sucheItunes(abfrage, media = 'ebook', country = 'de', format = '') {
   const url = 'https://itunes.apple.com/search?term=' + encodeURIComponent(abfrage)
     + '&media=' + encodeURIComponent(media)
@@ -218,6 +227,7 @@ async function sucheItunes(abfrage, media = 'ebook', country = 'de', format = ''
       genre: waehleItunesGenre(r, format),
       sprache: country === 'de' ? 'Deutsch' : '',
       jahr: r.releaseDate ? String(r.releaseDate).slice(0, 4) : '',
+      releasedatum: normalisiereReleaseDatum(r.releaseDate),
       verlag: '',
       cover,
     };
@@ -252,6 +262,7 @@ async function sucheGoogleBooks(abfrage, format = '') {
       genre: normalisiereGenre(Array.isArray(v.categories) ? v.categories[0] : '', format),
       sprache: SPRACHEN[v.language] || '',
       jahr: v.publishedDate ? String(v.publishedDate).slice(0, 4) : '',
+      releasedatum: normalisiereReleaseDatum(v.publishedDate),
       verlag: v.publisher || '',
       cover,
     };
@@ -296,6 +307,7 @@ async function sucheOpenLibrary(abfrage, format = '') {
       genre: waehleOpenLibraryGenre(doc.subject, format),
       sprache: SPRACHEN[langCode] || '',
       jahr: doc.first_publish_year ? String(doc.first_publish_year) : '',
+      releasedatum: '',
       verlag: Array.isArray(doc.publisher) ? doc.publisher[0] : '',
       cover: doc.cover_i ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg?default=false` : '',
     };
@@ -430,6 +442,7 @@ async function sucheDnb(abfrage, format = '') {
       genre,
       sprache: SPRACHEN[langCode] || 'Deutsch',
       jahr: jahrMatch ? jahrMatch[0] : '',
+      releasedatum: normalisiereReleaseDatum(jahrRoh),
       verlag,
       cover,
     });
@@ -456,6 +469,7 @@ function fuehreTrefferZusammen(ziel, quelle) {
   if (!ziel.genre && quelle.genre) ziel.genre = quelle.genre;
   if (!ziel.sprache && quelle.sprache) ziel.sprache = quelle.sprache;
   if (!ziel.jahr && quelle.jahr) ziel.jahr = quelle.jahr;
+  if (!ziel.releasedatum && quelle.releasedatum) ziel.releasedatum = quelle.releasedatum;
   if (!ziel.verlag && quelle.verlag) ziel.verlag = quelle.verlag;
   if (!ziel.reihe && quelle.reihe) ziel.reihe = quelle.reihe;
   if (!ziel.band && quelle.band) ziel.band = quelle.band;
@@ -530,7 +544,7 @@ export async function ergaenzeBuchinfos(buch) {
     sucheOpenLibrary(sauberTitel, format),
     sucheGoogleBooks(sauberTitel, format),
   ];
-  if (!buch?.cover || !buch?.autor || !buch?.genre) {
+  if (!buch?.cover || !buch?.autor || !buch?.genre || !buch?.releasedatum) {
     anfragen.push(sucheItunes(qMitAutor, media, 'de', format));
   }
   const quellen = await Promise.allSettled(anfragen);
@@ -583,6 +597,7 @@ export async function ergaenzeBuchinfos(buch) {
     if (!erg.genre && k.genre) erg.genre = k.genre;
     if (!erg.sprache && k.sprache) erg.sprache = k.sprache;
     if (!erg.cover && k.cover) erg.cover = k.cover;
+    if (!erg.releasedatum && k.releasedatum) erg.releasedatum = k.releasedatum;
     if (!erg.verlag && k.verlag) erg.verlag = k.verlag;
     if (!erg.reihe && k.reihe) erg.reihe = k.reihe;
     if (!erg.band && k.band) erg.band = k.band;

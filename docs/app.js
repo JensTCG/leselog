@@ -69,6 +69,7 @@ const DEMO_DATEN = {
     laufzeitHinweis: '14 Std. 24 Min. (864 Min.)',
     startdatum: '2027-01-02',
     enddatum: '2027-01-04',
+    releasedatum: '2026-02-01',
     bewertung: 5,
     notizen: 'Ungekürztes Hörbuch (Audible Studios / S. Fischer Verlag / FISCHER TOR)',
     cover: '',
@@ -694,6 +695,7 @@ function renderDetailOverlay() {
     ['Seitenanzahl', b.seiten ? `${b.seiten} Seiten` : ''],
     ['Dauer', b.dauer ? `${b.dauer}${b.dauerMinuten ? ` (${b.dauerMinuten} Min.)` : ''}` : ''],
     ['Laufzeit-Hinweis', b.laufzeitHinweis],
+    ['Releasedatum', deDatum(b.releasedatum)],
     ['Startdatum', deDatum(b.startdatum)],
     ['Enddatum', deDatum(b.enddatum)],
   ].filter(x => x[1]);
@@ -832,7 +834,7 @@ async function loescheEintrag(b) {
 // ---------- Editor (Neu / Bearbeiten + Buchsuche) ----------
 function oeffneEditor(buch = null, istNeu = true) {
   const standardJahr = (filterJahr !== 'alle' && filterJahr) || (daten?.jahre && daten.jahre[0]) || String(new Date().getFullYear());
-  const kopie = buch ? { ...buch } : {
+  const kopie = buch ? { releasedatum: '', ...buch } : {
     jahr: standardJahr,
     zeile: 0,
     titel: '',
@@ -847,6 +849,7 @@ function oeffneEditor(buch = null, istNeu = true) {
     seiten: '',
     dauer: '',
     laufzeitHinweis: '',
+    releasedatum: '',
     startdatum: heuteIso(),
     enddatum: '',
     bewertung: 0,
@@ -965,6 +968,11 @@ function renderEditorOverlay() {
         </div>
       </div>
 
+      <div class="feld">
+        <label for="f-release">Releasedatum</label>
+        <input id="f-release" name="releasedatum" type="date" value="${esc(b.releasedatum || '')}">
+      </div>
+
       <div class="zwei-sp datum-sp">
         <div class="feld">
           <label for="f-start">Startdatum</label>
@@ -1072,6 +1080,7 @@ async function ergaenzeFehlendeInfosImEditor(automatisch = false) {
     if (!b.seiten && erg.seiten) { b.seiten = erg.seiten; gefuellt.push('Seitenanzahl'); }
     if (!b.genre && erg.genre) { b.genre = erg.genre; gefuellt.push('Genre'); }
     if (!b.sprache && erg.sprache) { b.sprache = erg.sprache; gefuellt.push('Sprache'); }
+    if (!b.releasedatum && erg.releasedatum) { b.releasedatum = erg.releasedatum; gefuellt.push('Releasedatum'); }
     if (!b.cover && erg.cover) { b.cover = erg.cover; gefuellt.push('Cover'); }
     if (overlay.neu && b.format === 'Buch Analog') {
       const g = b.genre || '';
@@ -1374,6 +1383,7 @@ $('#dbody').addEventListener('click', e => {
         if (t.seiten) overlay.buch.seiten = t.seiten;
         if (t.genre && !overlay.buch.genre) overlay.buch.genre = t.genre;
         if (t.sprache) overlay.buch.sprache = t.sprache;
+        if (t.releasedatum) overlay.buch.releasedatum = t.releasedatum;
         if (t.cover) overlay.buch.cover = t.cover;
         if (overlay.neu && overlay.buch.format === 'Buch Analog') {
           const g = t.genre || '';
@@ -1382,7 +1392,7 @@ $('#dbody').addEventListener('click', e => {
           else if (/\bcomic/i.test(g) && !/\bmanga\b/i.test(g)) overlay.buch.format = 'Comic';
         }
         overlay.suchTreffer = [];
-        const fehltInfos = !overlay.buch.seiten || !overlay.buch.sprecher || !overlay.buch.genre || !overlay.buch.cover || !overlay.buch.autor;
+        const fehltInfos = !overlay.buch.seiten || !overlay.buch.sprecher || !overlay.buch.genre || !overlay.buch.cover || !overlay.buch.autor || !overlay.buch.releasedatum;
         overlay.suchStatus = fehltInfos
           ? `„${t.titel}“ übernommen – suche fehlende Infos …`
           : `„${t.titel}“ übernommen ✓`;
