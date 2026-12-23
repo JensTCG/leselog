@@ -428,9 +428,11 @@ function renderBuchKarte(b) {
     ? b.dauer.slice(0, 5) + ' h'
     : (b.seiten ? b.seiten + ' S.' : (b.reihe ? b.reihe : ''));
 
+  const quadrat = b.format === 'Hörbuch' ? ' quadrat' : '';
+
   if (darstellung === 'liste') {
     return `<button class="liste-item" data-oeffne="${esc(id)}">
-      <div class="liste-thumb">${renderBuchCover(b, true)}</div>
+      <div class="liste-thumb${quadrat}">${renderBuchCover(b, true)}</div>
       <div class="liste-info">
         <div class="ltitel">${esc(b.titel)}${b.band ? ' <span class="klein">#' + esc(b.band) + '</span>' : ''}</div>
         <div class="lsub">${esc(b.autor || 'Unbekannt')} · ${esc(FORMAT_KURZ[b.format] || b.format)}${info ? ' · ' + esc(info) : ''}</div>
@@ -443,7 +445,7 @@ function renderBuchKarte(b) {
   }
 
   return `<button class="karte" data-oeffne="${esc(id)}">
-    <div class="cover-box">
+    <div class="cover-box${quadrat}">
       ${renderBuchCover(b)}
       <span class="badge-format">${esc(FORMAT_KURZ[b.format] || b.format)}</span>
       ${b.status === 'Am Lesen' ? '<span class="badge-status">Aktiv</span>' : ''}
@@ -608,7 +610,7 @@ function renderDetailOverlay() {
 
   $('#dbody').innerHTML = `
     <div class="detail-kopf">
-      <div class="detail-cover">${renderBuchCover(b)}</div>
+      <div class="detail-cover${b.format === 'Hörbuch' ? ' quadrat' : ''}">${renderBuchCover(b)}</div>
       <div>
         <h2 class="detail-titel">${esc(b.titel)}</h2>
         <p class="detail-autor">${esc(b.autor || 'Unbekannter Autor')}</p>
@@ -724,7 +726,7 @@ function renderEditorOverlay() {
       ${overlay.suchTreffer.length ? `<div class="treffer-liste">
         ${overlay.suchTreffer.map((t, i) => `
           <button type="button" class="treffer-item" data-treffer="${i}">
-            ${t.cover ? `<img src="${esc(t.cover)}" alt="" referrerpolicy="no-referrer">` : '<div class="liste-thumb">?</div>'}
+            ${t.cover ? `<img src="${esc(t.cover)}" alt="" referrerpolicy="no-referrer" data-cover-format="1" class="${t.quelle === 'Apple Hörbücher' ? 'quadrat' : ''}">` : '<div class="liste-thumb">?</div>'}
             <div>
               <div class="tt">${esc(t.titel)}</div>
               <div class="ts">${esc([t.autor, t.seiten ? t.seiten + ' S.' : '', t.jahr, t.sprache].filter(Boolean).join(' · '))}</div>
@@ -842,7 +844,7 @@ function renderEditorOverlay() {
           <input id="f-cover" name="cover" type="url" value="${esc(b.cover)}" placeholder="Wird automatisch gesucht oder URL einfügen">
           <button type="button" class="chip" id="btn-cover-suchen">Suchen</button>
         </div>
-        <div id="cover-vorschau-wrap">${renderCoverVorschau(b.cover)}</div>
+        <div id="cover-vorschau-wrap">${renderCoverVorschau(b.cover, b.format === 'Hörbuch')}</div>
       </div>
 
       <div class="feld">
@@ -862,10 +864,10 @@ function merkeEntwurfWennNeu() {
   }
 }
 
-function renderCoverVorschau(url) {
+function renderCoverVorschau(url, istQuadrat = false) {
   const sauber = normalisiereCoverUrl(url);
   if (!sauber) return '';
-  return `<div class="cover-vorschau"><img src="${esc(sauber)}" alt="Cover" referrerpolicy="no-referrer"><button type="button" class="chip" id="btn-cover-weg">Cover entfernen</button></div>`;
+  return `<div class="cover-vorschau"><img src="${esc(sauber)}" alt="Cover" referrerpolicy="no-referrer" data-cover-format="1" class="${istQuadrat ? 'quadrat' : ''}"><button type="button" class="chip" id="btn-cover-weg">Cover entfernen</button></div>`;
 }
 
 async function sucheCoverImEditor() {
@@ -1187,7 +1189,7 @@ $('#dbody').addEventListener('input', e => {
     }
     if (t.name === 'cover') {
       const wrap = $('#cover-vorschau-wrap');
-      if (wrap) wrap.innerHTML = renderCoverVorschau(t.value);
+      if (wrap) wrap.innerHTML = renderCoverVorschau(t.value, overlay.buch.format === 'Hörbuch');
     }
   }
   if (t.dataset?.vorschlag) zeigeVorschlaege(t);
@@ -1211,6 +1213,17 @@ $('#dbody').addEventListener('submit', e => {
 document.addEventListener('click', e => {
   if (!e.target.closest('.feld')) schliesseVorschlaege();
 });
+
+// Cover-Format (quadratisch vs. hochkant) anhand der echten Bildmaße anpassen
+document.addEventListener('load', e => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement)) return;
+  if (!img.dataset?.coverId && !img.dataset?.coverFormat) return;
+  if (!img.naturalWidth || !img.naturalHeight) return;
+  const istQuadrat = (img.naturalWidth / img.naturalHeight) >= 0.85;
+  const rahmen = img.closest('.cover-box, .detail-cover, .liste-thumb') || img;
+  rahmen.classList.toggle('quadrat', istQuadrat);
+}, true);
 
 // Fehlerhafte Cover-Bilder automatisch durch den Platzhalter ersetzen
 document.addEventListener('error', e => {

@@ -897,6 +897,9 @@ main {
   align-items: center;
   justify-content: center;
 }
+.karte .cover-box.quadrat {
+  aspect-ratio: 1 / 1;
+}
 .karte .cover-box img {
   width: 100%;
   height: 100%;
@@ -1019,6 +1022,9 @@ main {
   font: 700 11px var(--mono);
   color: var(--muted);
 }
+.liste-thumb.quadrat {
+  height: 46px;
+}
 .liste-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .liste-info { min-width: 0; }
 .liste-info .ltitel { font-weight: 700; font-size: 15px; line-height: 1.25; }
@@ -1111,6 +1117,9 @@ main {
   border: 2px solid var(--line);
   background: var(--ph);
   overflow: hidden;
+}
+.detail-cover.quadrat {
+  aspect-ratio: 1 / 1;
 }
 .detail-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .detail-titel { margin: 0 0 4px; font-size: 21px; line-height: 1.2; }
@@ -1300,6 +1309,9 @@ main {
   border: 1px solid var(--line);
   background: var(--ph);
 }
+.treffer-item img.quadrat {
+  height: 44px;
+}
 .treffer-item .tt { font-weight: 700; font-size: 14px; line-height: 1.2; }
 .treffer-item .ts { font: 400 12px var(--mono); color: var(--muted); margin-top: 2px; }
 
@@ -1314,6 +1326,10 @@ main {
   height: 80px;
   object-fit: cover;
   border: 2px solid var(--line);
+}
+.cover-vorschau img.quadrat {
+  width: 72px;
+  height: 72px;
 }
 
 /* ---------- Buttons ---------- */
