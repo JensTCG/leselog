@@ -322,6 +322,16 @@ function dreheAutorName(name) {
 
 function parseDnbRecords(xml) {
   const decodeXml = s => String(s || '')
+    // DNB-Steuerzeichen für Nichtsortierzeichen (&#152; ... &#156; / U+0098 ... U+009C) entfernen
+    .replace(/&#(?:152|156|x0*98|x0*9c);|[\u0098\u009c]/gi, '')
+    .replace(/&#(\d+);/g, (_, n) => {
+      const code = Number(n);
+      return code >= 32 ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => {
+      const code = parseInt(h, 16);
+      return code >= 32 ? String.fromCodePoint(code) : '';
+    })
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -429,6 +439,10 @@ async function sucheDnb(abfrage, format = '') {
     const isbnRoh = (eins('020', 'a') || eins('020', '9')).replace(/[^0-9Xx]/g, '');
     const isbn = /^(?:\d{13}|\d{9}[\dXx])$/.test(isbnRoh) ? isbnRoh : '';
     const cover = isbn ? `https://www.kulturkaufhaus.de/annotstream/${isbn}/COPL/cover.jpg` : '';
+    const dnbCover = isbn ? `https://portal.dnb.de/opac/mvb/cover?isbn=${isbn}` : '';
+    const coverOptionen = [];
+    if (cover) coverOptionen.push({ url: cover, quelle: 'DNB / Buchhandel', jahr: jahrMatch ? jahrMatch[0] : '' });
+    if (dnbCover) coverOptionen.push({ url: dnbCover, quelle: 'DNB', jahr: jahrMatch ? jahrMatch[0] : '' });
 
     ergebnis.push({
       quelle: 'DNB',
@@ -445,6 +459,7 @@ async function sucheDnb(abfrage, format = '') {
       releasedatum: normalisiereReleaseDatum(jahrRoh),
       verlag,
       cover,
+      coverOptionen,
     });
   }
   return ergebnis;
@@ -473,6 +488,9 @@ function fuehreTrefferZusammen(ziel, quelle) {
   // DNB-Seitenzahlen (exakte deutsche Ausgabe) bevorzugen, falls vorhanden
   if (quelle.seiten && (!ziel.seiten || quelle.quelle === 'DNB')) ziel.seiten = quelle.seiten;
   fuegeCoverOptionHinzu(ziel, ziel.cover, ziel.quelle, ziel.jahr);
+  if (Array.isArray(quelle.coverOptionen)) {
+    for (const opt of quelle.coverOptionen) fuegeCoverOptionHinzu(ziel, opt.url, opt.quelle, opt.jahr);
+  }
   fuegeCoverOptionHinzu(ziel, quelle.cover, quelle.quelle, quelle.jahr);
   if (!ziel.cover && quelle.cover) ziel.cover = quelle.cover;
   if (!ziel.autor && quelle.autor) ziel.autor = quelle.autor;
@@ -681,11 +699,18 @@ export async function sucheCoverAuswahl(buch) {
 
   const gesehen = new Set();
   const auswahl = [];
-  for (const t of passend) {
-    const url = normalisiereCoverUrl(t.cover);
-    if (!url || gesehen.has(url)) continue;
+  const addOpt = (rawUrl, quelle, jahr) => {
+    const url = normalisiereCoverUrl(rawUrl);
+    if (!url || gesehen.has(url) || auswahl.length >= 12) return;
     gesehen.add(url);
-    auswahl.push({ url, quelle: t.quelle || '', jahr: t.jahr || '' });
+    auswahl.push({ url, quelle: quelle || '', jahr: jahr || '' });
+  };
+  for (const t of passend) {
+    if (Array.isArray(t.coverOptionen) && t.coverOptionen.length) {
+      for (const opt of t.coverOptionen) addOpt(opt.url, opt.quelle || t.quelle, opt.jahr || t.jahr);
+    } else {
+      addOpt(t.cover, t.quelle, t.jahr);
+    }
     if (auswahl.length >= 12) break;
   }
   return auswahl;
