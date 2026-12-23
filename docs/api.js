@@ -3,7 +3,12 @@
 export const URL_MUSTER = /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/;
 
 export async function holeJson(url, opts) {
-  const r = await fetch(url, opts);
+  let r;
+  try {
+    r = await fetch(url, opts);
+  } catch {
+    throw new Error('Keine Verbindung zur Tabelle (Script-Adresse aus „Bereitstellungen verwalten“ prüfen und sicherstellen, dass Zugriff auf „Jeder“ steht).');
+  }
   const text = await r.text();
   let d;
   try {

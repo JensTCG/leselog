@@ -140,8 +140,7 @@ async function pruefeLinkHash() {
   // Hash sofort aus der Adresszeile entfernen
   history.replaceState(null, '', location.pathname + location.search);
   if (!URL_MUSTER.test(url) || !key) return false;
-  await verbinden({ url, key });
-  return true;
+  return await verbinden({ url, key });
 }
 
 // ---------- Synchronisation & Warteschlange ----------
@@ -178,8 +177,10 @@ async function verbinden(neueCfg) {
     zeigeMeldung(`Verbunden ✓ ${daten.buecher.length} ${daten.buecher.length === 1 ? 'Eintrag' : 'Einträge'} geladen.`);
     funken();
     render();
+    return true;
   } catch (err) {
     zeigeMeldung('Verbindung fehlgeschlagen: ' + err.message, true);
+    return false;
   }
 }
 

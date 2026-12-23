@@ -5,6 +5,7 @@
 const FORMEL_SPALTEN = ['Dauer (Minuten)'];
 const GEMERKTE_SYNC_IDS = 200;
 const APP_URL_STANDARD = 'https://jenstcg.github.io/leselog/';
+const URL_MUSTER = /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/;
 const ZEITZONE = 'Europe/Berlin';
 
 // ---------- Menü & Einrichtung ----------
@@ -51,16 +52,19 @@ function schluesselNeu() {
   einrichten();
 }
 
+function speichereUrl(url) {
+  url = String(url || '').trim();
+  if (!URL_MUSTER.test(url)) {
+    throw new Error('Die Adresse muss mit https://script.google.com/macros/s/ beginnen und auf /exec enden.');
+  }
+  eigenschaften_().setProperty('WEBAPP_URL', url);
+  return url;
+}
+
 function einrichten() {
   const key = schluesselHolen_();
-  const url = ScriptApp.getService().getUrl() || '';
-  const fertig = /\/exec$/.test(url);
-  const link = fertig
-    ? APP_URL_STANDARD + '#url=' + encodeURIComponent(url) + '&key=' + encodeURIComponent(key)
-    : '';
-  const qr = link
-    ? 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=' + encodeURIComponent(link)
-    : '';
+  const url = eigenschaften_().getProperty('WEBAPP_URL') || '';
+  const daten = JSON.stringify({ url: url, key: key, app: APP_URL_STANDARD }).replace(/</g, '\\u003c');
 
   const html = HtmlService.createHtmlOutput(
     '<!doctype html><meta charset="utf-8"><style>' +
@@ -68,20 +72,49 @@ function einrichten() {
     'h2{margin:0 0 8px;font-size:18px}p{margin:8px 0}' +
     '.box{border:2px solid #111;padding:10px;margin:10px 0;word-break:break-all;font:12px/1.4 ui-monospace,monospace;background:#f7f7f7}' +
     '.qr{display:block;margin:14px auto;border:2px solid #111;padding:6px;background:#fff}' +
-    '.warn{border:2px solid #D7372B;padding:10px;color:#D7372B;font-weight:600}' +
+    'input{width:100%;box-sizing:border-box;border:2px solid #111;padding:8px;font:12px/1.4 ui-monospace,monospace}' +
     'button{border:2px solid #111;background:#111;color:#fff;padding:8px 14px;font:600 13px sans-serif;cursor:pointer;margin-right:6px}' +
+    '.err{color:#D7372B;font-weight:600}' +
     '</style>' +
     '<h2>Leselog verbinden</h2>' +
-    (fertig
-      ? '<p>QR-Code mit dem Handy scannen (oder Link öffnen), dann ist Leselog sofort verbunden:</p>' +
-        '<img class="qr" src="' + qr + '" width="220" height="220" alt="QR-Code">' +
-        '<p><strong>Manuelle Eingabe:</strong></p>' +
-        '<div class="box"><strong>Script-Adresse:</strong><br>' + escHtml_(url) + '</div>' +
-        '<div class="box"><strong>Schlüssel:</strong><br>' + escHtml_(key) + '</div>' +
-        '<button onclick="navigator.clipboard.writeText(\'' + escJs_(link) + '\');this.textContent=\'Link kopiert ✓\'">Verbindungslink kopieren</button>'
-      : '<div class="warn">Das Script ist noch nicht als Web-App bereitgestellt.<br>Gehe im Apps-Script-Editor auf „Bereitstellen → Neue Bereitstellung → Web-App“ (Ausführen als: Ich, Zugriff: Jeder) und öffne dieses Fenster danach erneut.</div>' +
-        '<div class="box"><strong>Schlüssel (schon bereit):</strong><br>' + escHtml_(key) + '</div>')
-  ).setWidth(420).setHeight(fertig ? 560 : 280);
+    '<div id="mit" hidden>' +
+      '<p>QR-Code mit dem Handy scannen (oder Link öffnen), dann ist Leselog sofort verbunden:</p>' +
+      '<img id="qr" class="qr" width="220" height="220" alt="QR-Code">' +
+      '<p><strong>Manuelle Eingabe:</strong></p>' +
+      '<div class="box"><strong>Script-Adresse:</strong><br><span id="u"></span></div>' +
+      '<div class="box"><strong>Schlüssel:</strong><br><span id="k"></span></div>' +
+      '<button id="kopieren">Verbindungslink kopieren</button>' +
+      '<p><a href="#" id="aendern">Script-Adresse ändern</a></p>' +
+    '</div>' +
+    '<div id="ohne" hidden>' +
+      '<p><strong>Füge einmalig die Web-App-URL ein.</strong></p>' +
+      '<p>Du findest sie unter <em>Erweiterungen → Apps Script → Bereitstellen → Bereitstellungen verwalten</em> (endet auf <code>/exec</code>). Achte darauf, dass <strong>Zugriff: Jeder</strong> eingestellt ist.</p>' +
+      '<p><input id="neu" placeholder="https://script.google.com/macros/s/…/exec"></p>' +
+      '<p><button id="speichern">Speichern &amp; QR-Code anzeigen</button></p>' +
+      '<p id="fehler" class="err"></p>' +
+      '<div class="box"><strong>Schlüssel (schon bereit):</strong><br><span id="k2"></span></div>' +
+    '</div>' +
+    '<script>' +
+      'const D=' + daten + ';const $=i=>document.getElementById(i);' +
+      'function link(){return D.app+"#url="+encodeURIComponent(D.url)+"&key="+encodeURIComponent(D.key);}' +
+      'function zeige(){' +
+        'const ok=/\\/exec$/.test(D.url);' +
+        '$("mit").hidden=!ok;$("ohne").hidden=ok;' +
+        '$("k").textContent=D.key;$("k2").textContent=D.key;' +
+        'if(!ok)return;' +
+        '$("u").textContent=D.url;' +
+        '$("qr").src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data="+encodeURIComponent(link());' +
+      '}' +
+      '$("speichern").onclick=()=>{' +
+        'const v=$("neu").value.trim();$("fehler").textContent="Speichere …";' +
+        'google.script.run.withSuccessHandler(()=>{D.url=v;$("fehler").textContent="";zeige();})' +
+          '.withFailureHandler(e=>{$("fehler").textContent=e.message;}).speichereUrl(v);' +
+      '};' +
+      '$("aendern").onclick=e=>{e.preventDefault();$("neu").value=D.url;D.url="";zeige();};' +
+      '$("kopieren").onclick=function(){navigator.clipboard.writeText(link());this.textContent="Link kopiert ✓";};' +
+      'zeige();' +
+    '</script>'
+  ).setWidth(440).setHeight(600);
 
   SpreadsheetApp.getUi().showModalDialog(html, 'Leselog – Einrichtung');
 }
@@ -103,6 +136,10 @@ function pruefeKey_(key) {
 function doGet(e) {
   const fehler = pruefeKey_(e && e.parameter && e.parameter.key);
   if (fehler) return json_({ ok: false, error: fehler });
+
+  // Nur als laufende Web-App liefert Google die echte /exec-Adresse; im Tabellen-Menü liefert es eine falsche.
+  const eigeneUrl = ScriptApp.getService().getUrl();
+  if (URL_MUSTER.test(eigeneUrl || '')) eigenschaften_().setProperty('WEBAPP_URL', eigeneUrl);
 
   try {
     const ss = SpreadsheetApp.getActive();
