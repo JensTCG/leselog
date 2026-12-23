@@ -1,0 +1,507 @@
+// Leselog – Backend an der Google-Tabelle („Buch App“ / „Leselog“).
+// Liest und schreibt alle Jahres-Blätter (4-stellige Namen wie „2027“, „2028“).
+// Spalte „Dauer (Minuten)“ enthält Formeln und wird niemals überschrieben.
+
+const FORMEL_SPALTEN = ['Dauer (Minuten)'];
+const GEMERKTE_SYNC_IDS = 200;
+const APP_URL_STANDARD = 'https://jenstcg.github.io/leselog/';
+const ZEITZONE = 'Europe/Berlin';
+
+// ---------- Menü & Einrichtung ----------
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Leselog')
+    .addItem('Einrichten / Verbindung anzeigen', 'einrichten')
+    .addItem('Schlüssel neu erzeugen', 'schluesselNeu')
+    .addToUi();
+}
+
+function eigenschaften_() {
+  return PropertiesService.getScriptProperties();
+}
+
+function schluesselHolen_() {
+  const p = eigenschaften_();
+  let key = p.getProperty('API_KEY');
+  if (!key) {
+    key = erzeugeSchluessel_();
+    p.setProperty('API_KEY', key);
+  }
+  return key;
+}
+
+function erzeugeSchluessel_() {
+  const zeichen = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  let out = '';
+  for (let i = 0; i < 32; i++) {
+    out += zeichen.charAt(Math.floor(Math.random() * zeichen.length));
+  }
+  return out;
+}
+
+function schluesselNeu() {
+  const ui = SpreadsheetApp.getUi();
+  const antwort = ui.alert(
+    'Neuen Schlüssel erzeugen?',
+    'Bisher verbundene Handys müssen danach einmal neu verbunden werden.',
+    ui.ButtonSet.YES_NO
+  );
+  if (antwort !== ui.Button.YES) return;
+  eigenschaften_().setProperty('API_KEY', erzeugeSchluessel_());
+  einrichten();
+}
+
+function einrichten() {
+  const key = schluesselHolen_();
+  const url = ScriptApp.getService().getUrl() || '';
+  const fertig = /\/exec$/.test(url);
+  const link = fertig
+    ? APP_URL_STANDARD + '#url=' + encodeURIComponent(url) + '&key=' + encodeURIComponent(key)
+    : '';
+  const qr = link
+    ? 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=' + encodeURIComponent(link)
+    : '';
+
+  const html = HtmlService.createHtmlOutput(
+    '<!doctype html><meta charset="utf-8"><style>' +
+    'body{font:14px/1.45 -apple-system,BlinkMacSystemFont,sans-serif;margin:16px;color:#111}' +
+    'h2{margin:0 0 8px;font-size:18px}p{margin:8px 0}' +
+    '.box{border:2px solid #111;padding:10px;margin:10px 0;word-break:break-all;font:12px/1.4 ui-monospace,monospace;background:#f7f7f7}' +
+    '.qr{display:block;margin:14px auto;border:2px solid #111;padding:6px;background:#fff}' +
+    '.warn{border:2px solid #D7372B;padding:10px;color:#D7372B;font-weight:600}' +
+    'button{border:2px solid #111;background:#111;color:#fff;padding:8px 14px;font:600 13px sans-serif;cursor:pointer;margin-right:6px}' +
+    '</style>' +
+    '<h2>Leselog verbinden</h2>' +
+    (fertig
+      ? '<p>QR-Code mit dem Handy scannen (oder Link öffnen), dann ist Leselog sofort verbunden:</p>' +
+        '<img class="qr" src="' + qr + '" width="220" height="220" alt="QR-Code">' +
+        '<p><strong>Manuelle Eingabe:</strong></p>' +
+        '<div class="box"><strong>Script-Adresse:</strong><br>' + escHtml_(url) + '</div>' +
+        '<div class="box"><strong>Schlüssel:</strong><br>' + escHtml_(key) + '</div>' +
+        '<button onclick="navigator.clipboard.writeText(\'' + escJs_(link) + '\');this.textContent=\'Link kopiert ✓\'">Verbindungslink kopieren</button>'
+      : '<div class="warn">Das Script ist noch nicht als Web-App bereitgestellt.<br>Gehe im Apps-Script-Editor auf „Bereitstellen → Neue Bereitstellung → Web-App“ (Ausführen als: Ich, Zugriff: Jeder) und öffne dieses Fenster danach erneut.</div>' +
+        '<div class="box"><strong>Schlüssel (schon bereit):</strong><br>' + escHtml_(key) + '</div>')
+  ).setWidth(420).setHeight(fertig ? 560 : 280);
+
+  SpreadsheetApp.getUi().showModalDialog(html, 'Leselog – Einrichtung');
+}
+
+// ---------- HTTP API ----------
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function pruefeKey_(key) {
+  const erwartet = eigenschaften_().getProperty('API_KEY');
+  if (!erwartet) return 'Noch nicht eingerichtet: In Google Sheets „Leselog → Einrichten“ öffnen.';
+  if (!key || String(key).trim() !== erwartet) return 'Falscher Schlüssel.';
+  return null;
+}
+
+function doGet(e) {
+  const fehler = pruefeKey_(e && e.parameter && e.parameter.key);
+  if (fehler) return json_({ ok: false, error: fehler });
+
+  try {
+    const ss = SpreadsheetApp.getActive();
+    const jahresBlaetter = ss.getSheets()
+      .filter(s => /^\d{4}$/.test(s.getName().trim()))
+      .sort((a, b) => Number(b.getName()) - Number(a.getName()));
+
+    const jahre = jahresBlaetter.map(s => s.getName().trim());
+    const buecher = [];
+
+    jahresBlaetter.forEach(blatt => {
+      const jahr = blatt.getName().trim();
+      const info = findeKopf_(blatt);
+      if (!info) return;
+      const lastRow = blatt.getLastRow();
+      if (lastRow <= info.kopfZeile) return;
+
+      const anzahl = lastRow - info.kopfZeile;
+      const breite = blatt.getLastColumn();
+      const werte = blatt.getRange(info.kopfZeile + 1, 1, anzahl, breite).getValues();
+      const anzeige = blatt.getRange(info.kopfZeile + 1, 1, anzahl, breite).getDisplayValues();
+      const idx = info.spalten;
+
+      for (let i = 0; i < anzahl; i++) {
+        const row = werte[i];
+        const disp = anzeige[i];
+        const titel = getDisp_(disp, idx, 'Titel');
+        if (!titel) continue;
+
+        const dauerText = normalisiereDauer_(getDisp_(disp, idx, 'Dauer (HH:MM:SS)'));
+        const dauerMin = leseZahl_(getVal_(row, idx, 'Dauer (Minuten)')) || dauerZuMinuten_(dauerText);
+
+        buecher.push({
+          jahr: jahr,
+          zeile: info.kopfZeile + 1 + i,
+          titel: titel,
+          autor: getDisp_(disp, idx, 'Autor'),
+          sprecher: getDisp_(disp, idx, 'Sprecher/Übersetzer'),
+          reihe: getDisp_(disp, idx, 'Reihe'),
+          band: getDisp_(disp, idx, 'Band'),
+          format: getDisp_(disp, idx, 'Format') || 'Buch Analog',
+          status: getDisp_(disp, idx, 'Status') || 'Beendet',
+          genre: getDisp_(disp, idx, 'Genre'),
+          sprache: getDisp_(disp, idx, 'Sprache'),
+          seiten: leseZahl_(getVal_(row, idx, 'Seitenanzahl')),
+          dauer: dauerText,
+          dauerMinuten: dauerMin,
+          laufzeitHinweis: getDisp_(disp, idx, 'Gesamtminuten/Laufzeit-Hinweis'),
+          startdatum: leseDatum_(getVal_(row, idx, 'Startdatum'), getDisp_(disp, idx, 'Startdatum')),
+          enddatum: leseDatum_(getVal_(row, idx, 'Enddatum'), getDisp_(disp, idx, 'Enddatum')),
+          bewertung: leseBewertung_(getVal_(row, idx, 'Bewertung')),
+          notizen: getDisp_(disp, idx, 'Notizen'),
+          cover: getDisp_(disp, idx, 'Cover'),
+        });
+      }
+    });
+
+    const einzig = arr => Array.from(new Set(arr.map(s => String(s || '').trim()).filter(Boolean)))
+      .sort((a, b) => a.localeCompare(b, 'de'));
+
+    return json_({
+      ok: true,
+      jahre: jahre,
+      buecher: buecher,
+      vorschlaege: {
+        autoren: einzig(buecher.map(b => b.autor)),
+        sprecher: einzig(buecher.map(b => b.sprecher)),
+        reihen: einzig(buecher.map(b => b.reihe)),
+        genres: einzig(buecher.map(b => b.genre)),
+        sprachen: einzig(buecher.map(b => b.sprache).concat(['Deutsch', 'Englisch'])),
+      },
+    });
+  } catch (err) {
+    return json_({ ok: false, error: String(err && err.message ? err.message : err) });
+  }
+}
+
+function doPost(e) {
+  let body;
+  try {
+    body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+  } catch (err) {
+    return json_({ ok: false, error: 'Ungültige Anfrage (JSON).' });
+  }
+
+  const fehler = pruefeKey_(body.key);
+  if (fehler) return json_({ ok: false, error: fehler });
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const syncId = body.syncId ? String(body.syncId) : '';
+    const p = eigenschaften_();
+    const gemerkt = JSON.parse(p.getProperty('SYNC_IDS') || '[]');
+    if (syncId && gemerkt.indexOf(syncId) >= 0) {
+      return json_({ ok: true, doppelt: true });
+    }
+
+    const aktion = body.action || 'save';
+    let ergebnis;
+    if (aktion === 'save') {
+      ergebnis = speichereBuch_(body.buch || {});
+    } else if (aktion === 'updateFields') {
+      ergebnis = aktualisiereFelder_(body.jahr, body.zeile, body.felder || {});
+    } else if (aktion === 'delete') {
+      ergebnis = loescheBuch_(body.jahr, body.zeile, body.titel);
+    } else {
+      return json_({ ok: false, error: 'Unbekannte Aktion: ' + aktion });
+    }
+
+    if (syncId && ergebnis.ok) {
+      p.setProperty('SYNC_IDS', JSON.stringify(gemerkt.concat(syncId).slice(-GEMERKTE_SYNC_IDS)));
+    }
+    return json_(ergebnis);
+  } catch (err) {
+    return json_({ ok: false, error: String(err && err.message ? err.message : err) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ---------- Schreiben & Löschen ----------
+
+function speichereBuch_(buch) {
+  const titel = String(buch.titel || '').trim();
+  if (!titel) return { ok: false, error: 'Titel darf nicht leer sein.' };
+
+  const jahr = String(buch.jahr || new Date().getFullYear()).trim();
+  const ss = SpreadsheetApp.getActive();
+  const blatt = ss.getSheetByName(jahr);
+  if (!blatt) return { ok: false, error: 'Tabellenblatt „' + jahr + '“ nicht gefunden.' };
+
+  const info = findeKopf_(blatt);
+  if (!info) return { ok: false, error: 'Spaltenüberschrift „Titel“ im Blatt „' + jahr + '“ nicht gefunden.' };
+
+  // Falls ein Cover gespeichert wird und es noch keine Cover-Spalte gibt, rechts anhängen
+  if (buch.cover && !info.spalten['Cover']) {
+    const neueSp = info.letzteSpalte + 1;
+    const quellSp = info.letzteSpalte;
+    const kopfZelle = blatt.getRange(info.kopfZeile, neueSp);
+    blatt.getRange(info.kopfZeile, quellSp).copyFormatToRange(blatt, neueSp, neueSp, info.kopfZeile, info.kopfZeile);
+    kopfZelle.setValue('Cover');
+    info.spalten['Cover'] = neueSp;
+    info.letzteSpalte = neueSp;
+  }
+
+  let zeile = Number(buch.zeile);
+  if (!zeile || zeile <= info.kopfZeile) {
+    zeile = naechsteFreieZeile_(blatt, info);
+  }
+
+  const felder = {
+    'Titel': titel,
+    'Autor': buch.autor || '',
+    'Sprecher/Übersetzer': buch.sprecher || '',
+    'Reihe': buch.reihe || '',
+    'Band': buch.band !== undefined && buch.band !== null ? buch.band : '',
+    'Format': buch.format || 'Buch Analog',
+    'Status': buch.status || 'Beendet',
+    'Genre': buch.genre || '',
+    'Sprache': buch.sprache || '',
+    'Seitenanzahl': buch.seiten ? Number(buch.seiten) : '',
+    'Dauer (HH:MM:SS)': buch.dauer || '',
+    'Gesamtminuten/Laufzeit-Hinweis': buch.laufzeitHinweis || '',
+    'Startdatum': buch.startdatum || '',
+    'Enddatum': buch.enddatum || '',
+    'Bewertung': buch.bewertung ? Number(buch.bewertung) : '',
+    'Notizen': buch.notizen || '',
+  };
+  if (info.spalten['Cover']) {
+    felder['Cover'] = buch.cover || '';
+  }
+
+  schreibeFelder_(blatt, info, zeile, felder);
+  return { ok: true, jahr: jahr, zeile: zeile };
+}
+
+function aktualisiereFelder_(jahr, zeile, felder) {
+  const ss = SpreadsheetApp.getActive();
+  const blatt = ss.getSheetByName(String(jahr || '').trim());
+  if (!blatt) return { ok: false, error: 'Tabellenblatt „' + jahr + '“ nicht gefunden.' };
+  const info = findeKopf_(blatt);
+  if (!info) return { ok: false, error: 'Kopfzeile nicht gefunden.' };
+  const r = Number(zeile);
+  if (!r || r <= info.kopfZeile) return { ok: false, error: 'Ungültige Zeilennummer.' };
+
+  const mapping = {
+    status: 'Status',
+    bewertung: 'Bewertung',
+    enddatum: 'Enddatum',
+    startdatum: 'Startdatum',
+    notizen: 'Notizen',
+    cover: 'Cover',
+  };
+  const zuSchreiben = {};
+  Object.keys(felder).forEach(k => {
+    const spName = mapping[k] || k;
+    if (spName === 'Cover' && felder[k] && !info.spalten['Cover']) {
+      const neueSp = info.letzteSpalte + 1;
+      blatt.getRange(info.kopfZeile, info.letzteSpalte).copyFormatToRange(blatt, neueSp, neueSp, info.kopfZeile, info.kopfZeile);
+      blatt.getRange(info.kopfZeile, neueSp).setValue('Cover');
+      info.spalten['Cover'] = neueSp;
+      info.letzteSpalte = neueSp;
+    }
+    if (info.spalten[spName]) zuSchreiben[spName] = felder[k];
+  });
+
+  schreibeFelder_(blatt, info, r, zuSchreiben);
+  return { ok: true, jahr: String(jahr), zeile: r };
+}
+
+function loescheBuch_(jahr, zeile, erwarteterTitel) {
+  const ss = SpreadsheetApp.getActive();
+  const blatt = ss.getSheetByName(String(jahr || '').trim());
+  if (!blatt) return { ok: false, error: 'Tabellenblatt „' + jahr + '“ nicht gefunden.' };
+  const info = findeKopf_(blatt);
+  if (!info) return { ok: false, error: 'Kopfzeile nicht gefunden.' };
+  const r = Number(zeile);
+  if (!r || r <= info.kopfZeile) return { ok: false, error: 'Ungültige Zeilennummer.' };
+
+  if (erwarteterTitel) {
+    const aktuell = String(blatt.getRange(r, info.spalten['Titel']).getDisplayValue()).trim();
+    if (aktuell && aktuell !== String(erwarteterTitel).trim()) {
+      return { ok: false, error: 'Zeile wurde inzwischen geändert – bitte zuerst neu laden.' };
+    }
+  }
+
+  // Nur Nicht-Formel-Spalten leeren, damit die Formel in „Dauer (Minuten)“ erhalten bleibt.
+  Object.keys(info.spalten).forEach(name => {
+    if (FORMEL_SPALTEN.indexOf(name) >= 0) return;
+    blatt.getRange(r, info.spalten[name]).clearContent();
+  });
+  return { ok: true };
+}
+
+function schreibeFelder_(blatt, info, zeile, felder) {
+  Object.keys(felder).forEach(name => {
+    if (FORMEL_SPALTEN.indexOf(name) >= 0) return;
+    const sp = info.spalten[name];
+    if (!sp) return;
+    const zelle = blatt.getRange(zeile, sp);
+    const wert = felder[name];
+
+    if (wert === '' || wert === null || wert === undefined) {
+      zelle.clearContent();
+      return;
+    }
+
+    if (name === 'Startdatum' || name === 'Enddatum') {
+      const d = parseIsoDatum_(wert);
+      if (d) {
+        zelle.setValue(d);
+        zelle.setNumberFormat('dd.mm.yyyy');
+      } else {
+        zelle.setValue(sicher_(wert));
+      }
+      return;
+    }
+
+    if (name === 'Dauer (HH:MM:SS)') {
+      const bruch = dauerZuTagesbruch_(wert);
+      if (bruch !== null) {
+        zelle.setValue(bruch);
+        zelle.setNumberFormat('[h]:mm:ss');
+      } else {
+        zelle.clearContent();
+      }
+      return;
+    }
+
+    if (name === 'Seitenanzahl' || name === 'Bewertung') {
+      const num = Number(wert);
+      if (isFinite(num) && num > 0) zelle.setValue(num);
+      else zelle.clearContent();
+      return;
+    }
+
+    if (name === 'Band') {
+      const str = String(wert).trim();
+      if (/^\d+$/.test(str)) zelle.setValue(Number(str));
+      else zelle.setValue(sicher_(str));
+      return;
+    }
+
+    zelle.setValue(sicher_(wert));
+  });
+}
+
+// ---------- Hilfsfunktionen ----------
+
+function findeKopf_(blatt) {
+  const maxZeilen = Math.min(10, Math.max(1, blatt.getLastRow()));
+  const breite = Math.max(1, blatt.getLastColumn());
+  const kopfBereich = blatt.getRange(1, 1, maxZeilen, breite).getDisplayValues();
+
+  for (let r = 0; r < kopfBereich.length; r++) {
+    const zeile = kopfBereich[r].map(v => String(v || '').trim());
+    if (zeile.indexOf('Titel') >= 0) {
+      const spalten = {};
+      let letzteSpalte = 0;
+      zeile.forEach((name, i) => {
+        if (name) {
+          spalten[name] = i + 1;
+          letzteSpalte = i + 1;
+        }
+      });
+      return { kopfZeile: r + 1, spalten: spalten, letzteSpalte: letzteSpalte };
+    }
+  }
+  return null;
+}
+
+function naechsteFreieZeile_(blatt, info) {
+  const titelSp = info.spalten['Titel'];
+  const start = info.kopfZeile + 1;
+  const maxR = Math.max(start, blatt.getLastRow());
+  const werte = blatt.getRange(start, titelSp, maxR - start + 1, 1).getDisplayValues();
+  for (let i = 0; i < werte.length; i++) {
+    if (!String(werte[i][0] || '').trim()) return start + i;
+  }
+  return maxR + 1;
+}
+
+function getVal_(row, idx, name) {
+  const sp = idx[name];
+  return sp ? row[sp - 1] : '';
+}
+
+function getDisp_(disp, idx, name) {
+  const sp = idx[name];
+  return sp ? String(disp[sp - 1] || '').trim() : '';
+}
+
+function leseZahl_(v) {
+  if (typeof v === 'number' && isFinite(v) && v > 0) return Math.round(v);
+  const n = Number(String(v || '').replace(',', '.').trim());
+  return isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+function leseBewertung_(v) {
+  const n = leseZahl_(v);
+  return n >= 1 && n <= 5 ? n : 0;
+}
+
+function leseDatum_(val, disp) {
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, ZEITZONE, 'yyyy-MM-dd');
+  }
+  const s = String(disp || '').trim();
+  const de = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  if (de) {
+    return de[3] + '-' + ('0' + de[2]).slice(-2) + '-' + ('0' + de[1]).slice(-2);
+  }
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return iso ? s : '';
+}
+
+function parseIsoDatum_(s) {
+  const m = String(s || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+function normalisiereDauer_(s) {
+  const t = String(s || '').trim();
+  if (!t) return '';
+  const m = t.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+  if (!m) return '';
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  const sek = Number(m[3] || 0);
+  if (h === 0 && min === 0 && sek === 0) return '';
+  return String(h).padStart(2, '0') + ':' + String(min).padStart(2, '0') + ':' + String(sek).padStart(2, '0');
+}
+
+function dauerZuTagesbruch_(s) {
+  const norm = normalisiereDauer_(s);
+  if (!norm) return null;
+  const teile = norm.split(':').map(Number);
+  return (teile[0] * 3600 + teile[1] * 60 + teile[2]) / 86400;
+}
+
+function dauerZuMinuten_(s) {
+  const norm = normalisiereDauer_(s);
+  if (!norm) return 0;
+  const teile = norm.split(':').map(Number);
+  return Math.round(teile[0] * 60 + teile[1] + teile[2] / 60);
+}
+
+// Schutz vor Formel-Injektion in Google Sheets
+function sicher_(v) {
+  const s = String(v == null ? '' : v).trim();
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
+}
+
+function escHtml_(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function escJs_(s) {
+  return String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
