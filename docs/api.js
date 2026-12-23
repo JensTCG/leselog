@@ -87,7 +87,92 @@ function jsonp(url, timeoutMs = 8000) {
   });
 }
 
-async function sucheItunes(abfrage, media = 'ebook', country = 'de') {
+export function erkenneReiheUndBand(titel) {
+  const s = String(titel || '').trim();
+  if (!s) return { reihe: '', band: '' };
+
+  // Explizite Marker: "One Piece, Band 105", "Berserk Vol. 3", "Chainsaw Man #12", "Titel (Bd. 2)"
+  const explizit = s.match(/^(.+?)\s*[-–—:,(\[]*\s*(?:Band|Bd\.?|Vol\.?|Volume|Teil|Buch|Nr\.?|#)\s*0*(\d{1,3})\s*[)\]]?(?:\s*[-–—:]\s*.*)?$/i);
+  if (explizit) {
+    const reihe = explizit[1].replace(/[-–—:,(\[]+\s*$/, '').trim();
+    if (/[a-zA-ZäöüÄÖÜß]{2}/.test(reihe)) {
+      return { reihe, band: explizit[2] };
+    }
+  }
+
+  // Zahl am Ende: "BLAME! Master Edition 4", "One Piece 105", "Jujutsu Kaisen 0" (keine 4-stelligen Jahreszahlen)
+  const ende = s.match(/^(.+?)\s+0*(\d{1,3})$/);
+  if (ende) {
+    const reihe = ende[1].replace(/[-–—:,]+\s*$/, '').trim();
+    if (/[a-zA-ZäöüÄÖÜß]{2}/.test(reihe)) {
+      return { reihe, band: ende[2] };
+    }
+  }
+
+  return { reihe: '', band: '' };
+}
+
+const GENRE_DE = {
+  'fiction': 'Belletristik',
+  'literary fiction': 'Literatur',
+  'science fiction': 'Sci-Fi',
+  'fantasy': 'Fantasy',
+  'comics & graphic novels': 'Comic / Manga',
+  'juvenile fiction': 'Jugendbuch',
+  'young adult fiction': 'Young Adult',
+  'biography & autobiography': 'Biografie',
+  'history': 'Geschichte',
+  'self-help': 'Ratgeber',
+  'business & economics': 'Wirtschaft',
+  'psychology': 'Psychologie',
+  'philosophy': 'Philosophie',
+  'cooking': 'Kochen',
+  'travel': 'Reisen',
+  'true crime': 'True Crime',
+  'thrillers': 'Thriller',
+  'mystery & detective': 'Krimi',
+  'romance': 'Liebesroman',
+  'horror': 'Horror',
+};
+
+function normalisiereGenre(genre, format = '') {
+  const g = String(genre || '').trim();
+  if (!g) return '';
+  const low = g.toLowerCase();
+  if (format === 'Manga' && (low.includes('comic') || low.includes('graphic novel'))) return 'Manga';
+  if (GENRE_DE[low]) return GENRE_DE[low];
+  // Google Books nutzt manchmal "Fiction / Fantasy / General"
+  const teile = g.split('/').map(s => s.trim()).filter(Boolean);
+  if (teile.length > 1) {
+    for (let i = teile.length - 1; i >= 0; i--) {
+      const tLow = teile[i].toLowerCase();
+      if (tLow === 'general') continue;
+      if (format === 'Manga' && (tLow.includes('comic') || tLow.includes('graphic novel'))) return 'Manga';
+      if (GENRE_DE[tLow]) return GENRE_DE[tLow];
+      return teile[i];
+    }
+  }
+  return g;
+}
+
+function extrahiereSeitenAusText(text) {
+  const s = String(text || '').replace(/<[^>]+>/g, ' ');
+  const m = s.match(/\b(\d{2,4})\s*(?:Seiten|pages)\b/i);
+  if (!m) return 0;
+  const n = Number(m[1]);
+  return n >= 10 && n <= 5000 ? n : 0;
+}
+
+function waehleItunesGenre(r, format = '') {
+  const ignorieren = new Set(['books', 'bücher', 'ebooks', 'audiobooks', 'hörbücher']);
+  if (Array.isArray(r.genres)) {
+    const spezifisch = r.genres.find(g => g && !ignorieren.has(String(g).toLowerCase()));
+    if (spezifisch) return normalisiereGenre(spezifisch, format);
+  }
+  return normalisiereGenre(r.primaryGenreName || (Array.isArray(r.genres) ? r.genres[0] : '') || '', format);
+}
+
+async function sucheItunes(abfrage, media = 'ebook', country = 'de', format = '') {
   const url = 'https://itunes.apple.com/search?term=' + encodeURIComponent(abfrage)
     + '&media=' + encodeURIComponent(media)
     + '&country=' + encodeURIComponent(country)
@@ -98,13 +183,17 @@ async function sucheItunes(abfrage, media = 'ebook', country = 'de') {
   return d.results.map(r => {
     const rohCover = r.artworkUrl100 || r.artworkUrl60 || '';
     const cover = rohCover ? normalisiereCoverUrl(rohCover.replace(/\d+x\d+bb/, '600x600bb')) : '';
+    const titel = r.trackName || r.collectionName || '';
+    const { reihe, band } = erkenneReiheUndBand(titel);
     return {
       quelle: media === 'audiobook' ? 'Apple Hörbücher' : 'Apple Books',
-      titel: r.trackName || r.collectionName || '',
+      titel,
       untertitel: '',
       autor: r.artistName || '',
-      seiten: 0,
-      genre: r.primaryGenreName || (Array.isArray(r.genres) ? r.genres[0] : '') || '',
+      reihe,
+      band,
+      seiten: extrahiereSeitenAusText(r.description),
+      genre: waehleItunesGenre(r, format),
       sprache: country === 'de' ? 'Deutsch' : '',
       jahr: r.releaseDate ? String(r.releaseDate).slice(0, 4) : '',
       verlag: '',
@@ -113,10 +202,10 @@ async function sucheItunes(abfrage, media = 'ebook', country = 'de') {
   }).filter(b => b.titel);
 }
 
-async function sucheGoogleBooks(abfrage) {
+async function sucheGoogleBooks(abfrage, format = '') {
   const istIsbn = /^[\dXx-]{10,17}$/.test(abfrage.replace(/\s+/g, ''));
   const q = istIsbn ? 'isbn:' + abfrage.replace(/[-\s]/g, '') : abfrage;
-  const url = 'https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent(q) + '&maxResults=8&printType=books';
+  const url = 'https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent(q) + '&maxResults=10&printType=books';
   const r = await fetch(url);
   if (!r.ok) return [];
   const d = await r.json();
@@ -126,13 +215,19 @@ async function sucheGoogleBooks(abfrage) {
     const v = item.volumeInfo || {};
     const imgs = v.imageLinks || {};
     const cover = normalisiereCoverUrl(imgs.thumbnail || imgs.smallThumbnail || '');
+    const titel = v.title || '';
+    const { reihe, band } = erkenneReiheUndBand(titel);
+    const seitenRoh = Number(v.pageCount) || 0;
+    const seiten = (seitenRoh >= 10 && seitenRoh <= 5000) ? seitenRoh : extrahiereSeitenAusText(v.description);
     return {
       quelle: 'Google Books',
-      titel: v.title || '',
+      titel,
       untertitel: v.subtitle || '',
       autor: Array.isArray(v.authors) ? v.authors.join(', ') : '',
-      seiten: Number(v.pageCount) || 0,
-      genre: Array.isArray(v.categories) ? v.categories[0] : '',
+      reihe,
+      band,
+      seiten,
+      genre: normalisiereGenre(Array.isArray(v.categories) ? v.categories[0] : '', format),
       sprache: SPRACHEN[v.language] || '',
       jahr: v.publishedDate ? String(v.publishedDate).slice(0, 4) : '',
       verlag: v.publisher || '',
@@ -141,8 +236,8 @@ async function sucheGoogleBooks(abfrage) {
   }).filter(b => b.titel);
 }
 
-async function sucheOpenLibrary(abfrage) {
-  const url = 'https://openlibrary.org/search.json?q=' + encodeURIComponent(abfrage) + '&limit=6&fields=title,author_name,number_of_pages_median,subject,language,first_publish_year,cover_i';
+async function sucheOpenLibrary(abfrage, format = '') {
+  const url = 'https://openlibrary.org/search.json?q=' + encodeURIComponent(abfrage) + '&limit=6&fields=title,author_name,number_of_pages_median,subject,language,first_publish_year,cover_i,publisher';
   const r = await fetch(url);
   if (!r.ok) return [];
   const d = await r.json();
@@ -152,19 +247,44 @@ async function sucheOpenLibrary(abfrage) {
     const langCode = Array.isArray(doc.language)
       ? (doc.language.includes('ger') ? 'de' : doc.language.includes('eng') ? 'en' : '')
       : '';
+    const titel = doc.title || '';
+    const { reihe, band } = erkenneReiheUndBand(titel);
+    const seitenRoh = Number(doc.number_of_pages_median) || 0;
     return {
       quelle: 'Open Library',
-      titel: doc.title || '',
+      titel,
       untertitel: '',
       autor: Array.isArray(doc.author_name) ? doc.author_name.slice(0, 2).join(', ') : '',
-      seiten: Number(doc.number_of_pages_median) || 0,
-      genre: Array.isArray(doc.subject) ? doc.subject[0] : '',
+      reihe,
+      band,
+      seiten: (seitenRoh >= 10 && seitenRoh <= 5000) ? seitenRoh : 0,
+      genre: normalisiereGenre(Array.isArray(doc.subject) ? doc.subject[0] : '', format),
       sprache: SPRACHEN[langCode] || '',
       jahr: doc.first_publish_year ? String(doc.first_publish_year) : '',
-      verlag: '',
+      verlag: Array.isArray(doc.publisher) ? doc.publisher[0] : '',
       cover: doc.cover_i ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg?default=false` : '',
     };
   }).filter(b => b.titel);
+}
+
+function normalisiereSchluessel(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/\b(?:band|bd|vol|volume|teil|nr)\.?\s*/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function fuehreTrefferZusammen(ziel, quelle) {
+  if (!ziel.seiten && quelle.seiten) ziel.seiten = quelle.seiten;
+  if (!ziel.cover && quelle.cover) ziel.cover = quelle.cover;
+  if (!ziel.autor && quelle.autor) ziel.autor = quelle.autor;
+  if (!ziel.genre && quelle.genre) ziel.genre = quelle.genre;
+  if (!ziel.sprache && quelle.sprache) ziel.sprache = quelle.sprache;
+  if (!ziel.jahr && quelle.jahr) ziel.jahr = quelle.jahr;
+  if (!ziel.verlag && quelle.verlag) ziel.verlag = quelle.verlag;
+  if (!ziel.reihe && quelle.reihe) ziel.reihe = quelle.reihe;
+  if (!ziel.band && quelle.band) ziel.band = quelle.band;
 }
 
 export async function sucheBuecher(abfrage, format = '') {
@@ -172,23 +292,103 @@ export async function sucheBuecher(abfrage, format = '') {
   if (!q) return [];
   const itunesMedia = format === 'Hörbuch' ? 'audiobook' : 'ebook';
   const quellen = await Promise.allSettled([
-    sucheItunes(q, itunesMedia, 'de'),
-    sucheGoogleBooks(q),
-    sucheOpenLibrary(q),
+    sucheItunes(q, itunesMedia, 'de', format),
+    sucheGoogleBooks(q, format),
+    sucheOpenLibrary(q, format),
   ]);
   const alle = quellen.flatMap(r => (r.status === 'fulfilled' ? r.value : []));
-  const gesehen = new Set();
-  const ergebnis = [];
-  // Treffer mit Cover zuerst, doppelte Titel+Autor ausblenden
-  alle.sort((a, b) => Number(Boolean(b.cover)) - Number(Boolean(a.cover)));
+
+  // Gleiche Bücher aus verschiedenen Quellen zusammenführen (z. B. Cover von Apple + Seitenzahl von Google/Open Library)
+  const nachKey = new Map();
   for (const item of alle) {
-    const key = (item.titel + '|' + item.autor).toLowerCase().replace(/\s+/g, ' ').trim();
-    if (gesehen.has(key)) continue;
-    gesehen.add(key);
-    ergebnis.push(item);
-    if (ergebnis.length >= 8) break;
+    const key = normalisiereSchluessel(item.titel) + '|' + normalisiereSchluessel(item.autor);
+    const vorhanden = nachKey.get(key);
+    if (vorhanden) {
+      fuehreTrefferZusammen(vorhanden, item);
+    } else {
+      nachKey.set(key, { ...item });
+    }
   }
-  return ergebnis;
+
+  const ergebnis = Array.from(nachKey.values());
+  // Treffer mit Cover UND Seitenzahl bevorzugen
+  const punktzahl = t => (t.cover ? 2 : 0) + (t.seiten ? 2 : 0) + (t.autor ? 1 : 0) + (t.genre ? 1 : 0);
+  ergebnis.sort((a, b) => punktzahl(b) - punktzahl(a));
+  return ergebnis.slice(0, 8);
+}
+
+function autorPasst(a, b) {
+  const na = normalisiereSchluessel(a);
+  const nb = normalisiereSchluessel(b);
+  if (!na || !nb) return true;
+  if (na.includes(nb) || nb.includes(na)) return true;
+  // Nachname vergleichen (hilft bei "Tsutomu Nihei" vs. "Nihei, Tsutomu")
+  const wa = na.split(' ').filter(w => w.length >= 3);
+  const wb = nb.split(' ').filter(w => w.length >= 3);
+  return wa.some(w => wb.includes(w));
+}
+
+export async function ergaenzeBuchinfos(buch) {
+  const titel = String(buch?.titel || '').trim();
+  if (!titel) return {};
+  const autor = String(buch?.autor || '').trim();
+  const format = String(buch?.format || '').trim();
+  const erkannt = erkenneReiheUndBand(titel);
+  const zielBand = String(buch?.band || erkannt.band || '').trim();
+  const zielNorm = normalisiereSchluessel(titel);
+  const q = autor ? `${titel} ${autor}` : titel;
+  const media = format === 'Hörbuch' ? 'audiobook' : 'ebook';
+
+  const anfragen = [
+    sucheGoogleBooks(q, format),
+    sucheOpenLibrary(q, format),
+  ];
+  if (!buch?.cover || !buch?.autor || !buch?.genre) {
+    anfragen.push(sucheItunes(q, media, 'de', format));
+  }
+  const quellen = await Promise.allSettled(anfragen);
+  let kandidaten = quellen.flatMap(r => (r.status === 'fulfilled' ? r.value : []));
+
+  const passt = k => {
+    const kn = normalisiereSchluessel(k.titel);
+    const titelAehnlich = kn === zielNorm || kn.includes(zielNorm) || zielNorm.includes(kn);
+    if (!titelAehnlich) return false;
+    if (zielBand && k.band && String(k.band) !== zielBand) return false;
+    if (!autorPasst(autor, k.autor)) return false;
+    return true;
+  };
+
+  let passend = kandidaten.filter(passt);
+
+  // Fallback: Falls mit Autor keine Seitenzahl gefunden wurde, gezielt nur nach Titel bei Google Books suchen
+  if (!passend.some(k => k.seiten) && autor) {
+    try {
+      const extra = await sucheGoogleBooks(titel, format);
+      kandidaten = kandidaten.concat(extra);
+      passend = kandidaten.filter(passt);
+    } catch {}
+  }
+
+  const erg = {};
+  if (erkannt.reihe) erg.reihe = erkannt.reihe;
+  if (erkannt.band) erg.band = erkannt.band;
+
+  // Zuerst nur streng passende Treffer auswerten (korrekte Daten!)
+  // Treffer mit exakter Sprache Deutsch bevorzugen
+  passend.sort((a, b) => Number(b.sprache === 'Deutsch') - Number(a.sprache === 'Deutsch'));
+
+  for (const k of passend) {
+    if (!erg.autor && k.autor) erg.autor = k.autor;
+    if (!erg.seiten && k.seiten) erg.seiten = k.seiten;
+    if (!erg.genre && k.genre) erg.genre = k.genre;
+    if (!erg.sprache && k.sprache) erg.sprache = k.sprache;
+    if (!erg.cover && k.cover) erg.cover = k.cover;
+    if (!erg.verlag && k.verlag) erg.verlag = k.verlag;
+    if (!erg.reihe && k.reihe) erg.reihe = k.reihe;
+    if (!erg.band && k.band) erg.band = k.band;
+  }
+
+  return erg;
 }
 
 export async function sucheCover(buch) {

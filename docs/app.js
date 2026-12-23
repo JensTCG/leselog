@@ -2,7 +2,7 @@
 // Enthält absichtlich keine Tabellen-ID, Script-Adresse oder Schlüssel:
 // beides kommt per QR-Code aus der Tabelle („Leselog → Einrichten“) und bleibt nur auf diesem Gerät.
 
-import { URL_MUSTER, ladeDaten, sendeAktion, sucheBuecher, sucheCover, normalisiereCoverUrl } from './api.js';
+import { URL_MUSTER, ladeDaten, sendeAktion, sucheBuecher, sucheCover, ergaenzeBuchinfos, normalisiereCoverUrl } from './api.js';
 import { renderStatistik } from './stats.js';
 
 const VERSION = '1.0';
@@ -225,7 +225,55 @@ async function auffrischen(mitMeldung = false) {
   }
 }
 
+function bereinigeWarteschlange() {
+  if (!warte.length) return;
+  const speicherTmpIds = new Set();
+  const neu = [];
+  let geaendert = false;
+
+  for (const job of warte) {
+    if (job.action === 'save') {
+      const tmpId = job._tmpId || job.buch?._tmpId;
+      if (tmpId) speicherTmpIds.add(tmpId);
+      neu.push(job);
+      continue;
+    }
+
+    if ((job.action === 'updateFields' || job.action === 'delete') && (!job.zeile || Number(job.zeile) <= 0)) {
+      if (job._tmpId && speicherTmpIds.has(job._tmpId)) {
+        // Zeilennummer wird vom vorangehenden save-Job nachgetragen
+        neu.push(job);
+        continue;
+      }
+      // Versuch, die Zeilennummer aus den geladenen Büchern zu reparieren
+      const treffer = (daten?.buecher || []).find(b =>
+        Number(b.zeile) > 0 && (
+          (job._tmpId && b._tmpId === job._tmpId) ||
+          (job.titel && b.jahr === job.jahr && b.titel === job.titel)
+        )
+      );
+      if (treffer) {
+        job.zeile = treffer.zeile;
+        neu.push(job);
+        geaendert = true;
+      } else {
+        // Unrettbar ungültiger Job (z. B. alte Änderung auf noch nicht gespeicherter Zeile) -> verwerfen
+        geaendert = true;
+      }
+      continue;
+    }
+
+    neu.push(job);
+  }
+
+  if (geaendert) {
+    warte = neu;
+    merke('warte', warte);
+  }
+}
+
 async function syncWarteschlange() {
+  bereinigeWarteschlange();
   if (!cfg || syncLaeuft || !warte.length || !navigator.onLine) {
     zeigeSync();
     return;
@@ -235,10 +283,38 @@ async function syncWarteschlange() {
   try {
     while (warte.length) {
       const job = warte[0];
-      await sendeAktion(cfg, job);
-      warte.shift();
-      merke('warte', warte);
-      zeigeSync();
+      try {
+        const res = await sendeAktion(cfg, job);
+        if (job.action === 'save' && res?.zeile) {
+          const tmpId = job._tmpId || job.buch?._tmpId;
+          if (tmpId) {
+            const lokal = (daten?.buecher || []).find(x => x._tmpId === tmpId);
+            if (lokal) {
+              lokal.zeile = res.zeile;
+              merke('daten', daten);
+            }
+            for (let i = 1; i < warte.length; i++) {
+              if (warte[i]._tmpId === tmpId) {
+                warte[i].zeile = res.zeile;
+                if (warte[i].buch) warte[i].buch.zeile = res.zeile;
+              }
+            }
+          }
+        }
+        warte.shift();
+        merke('warte', warte);
+        zeigeSync();
+      } catch (err) {
+        const msg = String(err?.message || err || '');
+        if (msg.includes('Ungültige Zeilennummer') || msg.includes('Zeile wurde inzwischen geändert')) {
+          warte.shift();
+          merke('warte', warte);
+          zeigeSync();
+          zeigeMeldung('Veraltete Änderung übersprungen – Tabelle wird synchronisiert.', true);
+          continue;
+        }
+        throw err;
+      }
     }
   } catch (err) {
     zeigeMeldung('Sync pausiert: ' + err.message, true);
@@ -276,7 +352,9 @@ function buchId(b) {
 }
 
 function findeBuch(id) {
-  return (daten?.buecher || []).find(b => buchId(b) === id) || null;
+  return (daten?.buecher || []).find(b =>
+    buchId(b) === id || (b._tmpId && `${b.jahr}:${b._tmpId}` === id)
+  ) || null;
 }
 
 function gefilterteBuecher() {
@@ -661,10 +739,43 @@ async function quickUpdate(b, felder, event) {
   renderOverlay();
   render();
   if (event && felder.status === 'Beendet') funken(event.clientX, event.clientY);
+
+  if (!b.zeile) {
+    const tmpId = b._tmpId;
+    if (tmpId) {
+      const saveIdx = warte.findIndex(j => j.action === 'save' && (j._tmpId === tmpId || j.buch?._tmpId === tmpId));
+      // Noch nicht gesendeten save-Job direkt aktualisieren, statt updateFields mit zeile: 0 anzuhängen
+      if (saveIdx > 0 || (saveIdx === 0 && !syncLaeuft)) {
+        Object.assign(warte[saveIdx].buch, felder);
+        merke('warte', warte);
+        zeigeMeldung('Gespeichert ✓');
+        if (navigator.onLine) await syncWarteschlange();
+        return;
+      }
+      if (saveIdx === 0 && syncLaeuft) {
+        await fuehreAktionAus({
+          action: 'updateFields',
+          jahr: b.jahr,
+          zeile: 0,
+          _tmpId: tmpId,
+          titel: b.titel,
+          felder,
+        });
+        zeigeMeldung('Gespeichert ✓');
+        return;
+      }
+    }
+    // Buch hat noch keine Zeilennummer und keinen offenen save-Job -> als save speichern
+    await fuehreAktionAus({ action: 'save', buch: { ...b }, _tmpId: b._tmpId });
+    zeigeMeldung('Gespeichert ✓');
+    return;
+  }
+
   await fuehreAktionAus({
     action: 'updateFields',
     jahr: b.jahr,
     zeile: b.zeile,
+    titel: b.titel,
     felder,
   });
   zeigeMeldung('Gespeichert ✓');
@@ -676,6 +787,32 @@ async function loescheEintrag(b) {
   schliesseOverlay();
   render();
   zeigeMeldung(`„${b.titel}“ gelöscht.`);
+
+  if (!b.zeile) {
+    const tmpId = b._tmpId;
+    if (tmpId) {
+      const saveIdx = warte.findIndex(j => j.action === 'save' && (j._tmpId === tmpId || j.buch?._tmpId === tmpId));
+      if (saveIdx > 0 || (saveIdx === 0 && !syncLaeuft)) {
+        // Noch nicht an die Tabelle gesendet -> einfach aus der Warteschlange entfernen
+        warte = warte.filter(j => j._tmpId !== tmpId && j.buch?._tmpId !== tmpId);
+        merke('warte', warte);
+        zeigeSync();
+        return;
+      }
+      if (saveIdx === 0 && syncLaeuft) {
+        await fuehreAktionAus({
+          action: 'delete',
+          jahr: b.jahr,
+          zeile: 0,
+          _tmpId: tmpId,
+          titel: b.titel,
+        });
+        return;
+      }
+    }
+    return;
+  }
+
   await fuehreAktionAus({
     action: 'delete',
     jahr: b.jahr,
@@ -719,6 +856,9 @@ function renderEditorOverlay() {
 
   const min = dauerZuMin(b.dauer);
 
+  const googleQ = b.titel ? `${b.titel}${b.autor ? ' ' + b.autor : ''} Seitenanzahl` : '';
+  const googleUrl = googleQ ? 'https://www.google.com/search?q=' + encodeURIComponent(googleQ) : '';
+
   $('#dbody').innerHTML = `
     <div class="suche-box">
       <h3>Buchsuche (Titel, Autor oder ISBN)</h3>
@@ -726,6 +866,10 @@ function renderEditorOverlay() {
         <input id="buch-suche-q" type="search" placeholder="z. B. Dungeon Crawler Carl oder ISBN …" autocomplete="off">
         <button type="button" class="chip aktiv" id="btn-buch-suche">Suchen</button>
       </div>
+      ${b.titel ? `<div class="suche-aktionen">
+        <button type="button" class="chip" id="btn-infos-suchen">Fehlende Infos suchen</button>
+        <a class="chip" href="${esc(googleUrl)}" target="_blank" rel="noopener noreferrer">Bei Google suchen ↗</a>
+      </div>` : ''}
       ${overlay.suchStatus ? `<p class="klein" style="margin:8px 0 0">${esc(overlay.suchStatus)}</p>` : ''}
       ${overlay.suchTreffer.length ? `<div class="treffer-liste">
         ${overlay.suchTreffer.map((t, i) => `
@@ -733,7 +877,7 @@ function renderEditorOverlay() {
             ${t.cover ? `<img src="${esc(t.cover)}" alt="" referrerpolicy="no-referrer" data-cover-format="1" class="${t.quelle === 'Apple Hörbücher' ? 'quadrat' : ''}">` : '<div class="liste-thumb">?</div>'}
             <div>
               <div class="tt">${esc(t.titel)}</div>
-              <div class="ts">${esc([t.autor, t.seiten ? t.seiten + ' S.' : '', t.jahr, t.sprache].filter(Boolean).join(' · '))}</div>
+              <div class="ts">${esc([t.autor, t.seiten ? t.seiten + ' S.' : '', t.genre, t.jahr, t.sprache].filter(Boolean).join(' · '))}</div>
             </div>
           </button>
         `).join('')}
@@ -817,7 +961,7 @@ function renderEditorOverlay() {
         </div>
       </div>
 
-      <div class="zwei-sp">
+      <div class="zwei-sp datum-sp">
         <div class="feld">
           <label for="f-start">Startdatum</label>
           <div class="heute-zeile">
@@ -900,6 +1044,61 @@ async function sucheCoverImEditor() {
   }
 }
 
+async function ergaenzeFehlendeInfosImEditor(automatisch = false) {
+  if (overlay?.typ !== 'editor') return;
+  const b = overlay.buch;
+  if (!String(b.titel || '').trim()) {
+    if (!automatisch) zeigeMeldung('Bitte zuerst einen Titel eingeben.', true);
+    return;
+  }
+  const btn = $('#btn-infos-suchen');
+  if (btn) { btn.disabled = true; btn.textContent = 'Suche Infos …'; }
+  if (!automatisch) {
+    overlay.suchStatus = 'Suche fehlende Infos (Google Books, Open Library, Apple Books) …';
+    renderOverlay();
+  }
+  try {
+    const erg = await ergaenzeBuchinfos(b);
+    if (overlay?.typ !== 'editor' || overlay.buch !== b) return;
+    const gefuellt = [];
+    if (!b.autor && erg.autor) { b.autor = erg.autor; gefuellt.push('Autor'); }
+    if (!b.reihe && erg.reihe) { b.reihe = erg.reihe; gefuellt.push('Reihe'); }
+    if (!b.band && erg.band) { b.band = erg.band; gefuellt.push('Band'); }
+    if (!b.seiten && erg.seiten) { b.seiten = erg.seiten; gefuellt.push('Seitenanzahl'); }
+    if (!b.genre && erg.genre) { b.genre = erg.genre; gefuellt.push('Genre'); }
+    if (!b.sprache && erg.sprache) { b.sprache = erg.sprache; gefuellt.push('Sprache'); }
+    if (!b.cover && erg.cover) { b.cover = erg.cover; gefuellt.push('Cover'); }
+    if (overlay.neu && b.format === 'Buch Analog' && /manga/i.test(b.genre || '')) {
+      b.format = 'Manga';
+      gefuellt.push('Format');
+    }
+
+    if (gefuellt.length) {
+      overlay.suchStatus = automatisch
+        ? `„${b.titel}“ übernommen & ergänzt: ${gefuellt.join(', ')} ✓`
+        : `Ergänzt: ${gefuellt.join(', ')} ✓`;
+      merkeEntwurfWennNeu();
+      renderOverlay();
+      if (!automatisch) zeigeMeldung(`Ergänzt: ${gefuellt.join(', ')} ✓`);
+    } else {
+      overlay.suchStatus = automatisch
+        ? `„${b.titel}“ übernommen ✓`
+        : 'Keine weiteren Infos in den Buch-Datenbanken gefunden – nutze ggf. „Bei Google suchen ↗“.';
+      renderOverlay();
+    }
+  } catch {
+    if (overlay?.typ === 'editor' && overlay.buch === b) {
+      overlay.suchStatus = automatisch
+        ? `„${b.titel}“ übernommen ✓`
+        : 'Suche fehlgeschlagen. Bitte später erneut versuchen.';
+      renderOverlay();
+    }
+  } finally {
+    const b2 = $('#btn-infos-suchen');
+    if (b2) { b2.disabled = false; b2.textContent = 'Fehlende Infos suchen'; }
+  }
+}
+
 async function starteBuchsuche() {
   const input = $('#buch-suche-q');
   const q = input?.value.trim();
@@ -943,7 +1142,7 @@ async function speichereEditorForm(event) {
   funken();
   zeigeMeldung(`„${b.titel}“ gespeichert ✓`);
 
-  await fuehreAktionAus({ action: 'save', buch: b });
+  await fuehreAktionAus({ action: 'save', buch: { ...b }, _tmpId: b._tmpId });
   render();
 }
 
@@ -964,7 +1163,7 @@ function renderEinstOverlay() {
 
     <div class="stat-box">
       <h3>Buch-Ansicht</h3>
-      <div class="wahl-zeile">
+      <div class="wahl-zeile drei">
         <button class="chip ${darstellung === 'grid2' ? 'aktiv' : ''}" data-darst="grid2">2 Spalten</button>
         <button class="chip ${darstellung === 'grid3' ? 'aktiv' : ''}" data-darst="grid3">3 Spalten</button>
         <button class="chip ${darstellung === 'liste' ? 'aktiv' : ''}" data-darst="liste">Liste</button>
@@ -974,7 +1173,8 @@ function renderEinstOverlay() {
     <div class="stat-box">
       <h3>Verbindung</h3>
       ${cfg
-        ? `<p class="klein">Verbunden mit Google Sheets ✓<br>${daten?.buecher?.length || 0} Einträge im lokalen Speicher.</p>
+        ? `<p class="klein">Verbunden mit Google Sheets ✓<br>${daten?.buecher?.length || 0} Einträge im lokalen Speicher.${warte.length ? `<br>${warte.length} ausstehende Änderung${warte.length > 1 ? 'en' : ''} in der Warteschlange.` : ''}</p>
+           ${warte.length ? '<button class="btn-zweit halten" id="btn-warte-leeren" style="margin-bottom:8px"><span>Warteschlange leeren (halten)</span></button>' : ''}
            <button class="btn-gefahr halten" id="btn-trennen"><span>Verbindung trennen (halten)</span></button>`
         : `<p class="klein">Aktuell im Demo-Modus (nicht mit Google Sheets verbunden).</p>
            <button class="btn-haupt" id="btn-jetzt-verbinden">Mit Google Sheets verbinden</button>`}
@@ -982,6 +1182,14 @@ function renderEinstOverlay() {
 
     <p class="klein" style="text-align:center">Leselog Version ${VERSION}</p>
   `;
+
+  bindeHalten($('#btn-warte-leeren'), () => {
+    warte = [];
+    merke('warte', warte);
+    zeigeSync();
+    zeigeMeldung('Warteschlange geleert ✓');
+    renderOverlay();
+  });
 
   bindeHalten($('#btn-trennen'), () => {
     cfg = null;
@@ -1140,6 +1348,7 @@ $('#dbody').addEventListener('click', e => {
     const h = e.target.closest('[data-heute]');
     if (h) { overlay.buch[h.dataset.heute] = heuteIso(); merkeEntwurfWennNeu(); renderOverlay(); return; }
     if (e.target.closest('#btn-buch-suche')) { starteBuchsuche(); return; }
+    if (e.target.closest('#btn-infos-suchen')) { ergaenzeFehlendeInfosImEditor(false); return; }
     if (e.target.closest('#btn-cover-suchen')) { sucheCoverImEditor(); return; }
     if (e.target.closest('#btn-cover-weg')) { overlay.buch.cover = ''; merkeEntwurfWennNeu(); renderOverlay(); return; }
     const tr = e.target.closest('[data-treffer]');
@@ -1148,14 +1357,27 @@ $('#dbody').addEventListener('click', e => {
       if (t) {
         if (t.titel) overlay.buch.titel = t.titel;
         if (t.autor) overlay.buch.autor = t.autor;
+        if (t.reihe && !overlay.buch.reihe) overlay.buch.reihe = t.reihe;
+        if (t.band && !overlay.buch.band) overlay.buch.band = t.band;
         if (t.seiten) overlay.buch.seiten = t.seiten;
         if (t.genre && !overlay.buch.genre) overlay.buch.genre = t.genre;
         if (t.sprache) overlay.buch.sprache = t.sprache;
         if (t.cover) overlay.buch.cover = t.cover;
+        if (overlay.neu && overlay.buch.format === 'Buch Analog') {
+          if (t.quelle === 'Apple Hörbücher') overlay.buch.format = 'Hörbuch';
+          else if (/manga/i.test(t.genre || '')) overlay.buch.format = 'Manga';
+        }
         overlay.suchTreffer = [];
-        overlay.suchStatus = `„${t.titel}“ übernommen ✓`;
+        const fehltInfos = !overlay.buch.seiten || !overlay.buch.genre || !overlay.buch.cover || !overlay.buch.autor;
+        overlay.suchStatus = fehltInfos
+          ? `„${t.titel}“ übernommen – suche fehlende Infos …`
+          : `„${t.titel}“ übernommen ✓`;
         merkeEntwurfWennNeu();
         renderOverlay();
+
+        if (fehltInfos) {
+          ergaenzeFehlendeInfosImEditor(true);
+        }
       }
       return;
     }

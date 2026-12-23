@@ -1165,6 +1165,7 @@ main {
 /* Sterne-Auswahl (1-5 ganze Sterne) */
 .sterne-wahl {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
   margin: 8px 0;
@@ -1201,6 +1202,7 @@ main {
 .feld {
   margin-bottom: 14px;
   position: relative;
+  min-width: 0;
 }
 .feld label {
   display: block;
@@ -1218,15 +1220,45 @@ main {
 .feld textarea { min-height: 88px; resize: vertical; }
 .zwei-sp {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
+.zwei-sp.datum-sp {
+  grid-template-columns: 1fr;
+}
+@media (min-width: 560px) {
+  .zwei-sp.datum-sp {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .wahl-zeile {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
-.wahl-zeile .chip { flex: 1 1 auto; text-align: center; padding: 9px 10px; }
+.wahl-zeile.drei {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (min-width: 560px) {
+  .wahl-zeile {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .wahl-zeile.drei {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.wahl-zeile .chip {
+  min-width: 0;
+  width: 100%;
+  text-align: center;
+  padding: 9px 6px;
+  font-size: 12px;
+  white-space: normal;
+  line-height: 1.25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 
 .heute-zeile {
   display: flex;
@@ -1276,6 +1308,25 @@ main {
 .suche-zeile {
   display: flex;
   gap: 6px;
+}
+.suche-aktionen {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+.suche-aktionen .chip {
+  min-width: 0;
+  width: 100%;
+  text-align: center;
+  text-decoration: none;
+  padding: 8px 6px;
+  font-size: 12px;
+  white-space: normal;
+  line-height: 1.25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .suche-zeile input {
   flex: 1;
