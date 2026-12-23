@@ -355,11 +355,15 @@ async function sucheDnb(abfrage, format = '') {
     const alle = tag => felder.filter(f => f.tag === tag);
     const eins = (tag, code) => alle(tag)[0]?.sub[code]?.[0] || '';
 
-    const titelRoh = eins('245', 'a').replace(/\s*[/:;]\s*$/, '').trim();
+    const bereinigeDnbFeld = s => String(s || '')
+      .split(/\s+\/\s+/)[0]
+      .replace(/\s*[/:;.,]+\s*$/, '')
+      .trim();
+    const titelRoh = bereinigeDnbFeld(eins('245', 'a'));
     if (!titelRoh) continue;
-    const bandTeil = eins('245', 'n').replace(/\s*[/:;.,]\s*$/, '').trim();
+    const bandTeil = bereinigeDnbFeld(eins('245', 'n'));
     const titel = bandTeil && !titelRoh.includes(bandTeil) ? `${titelRoh} ${bandTeil}` : titelRoh;
-    const untertitel = eins('245', 'b').replace(/\s*[/:;]\s*$/, '').trim();
+    const untertitel = bereinigeDnbFeld(eins('245', 'b'));
 
     const autoren = [];
     const sprecher = [];
@@ -405,6 +409,9 @@ async function sucheDnb(abfrage, format = '') {
     const verlag = (eins('264', 'b') || eins('260', 'b')).replace(/[,;\s]+$/, '').trim();
     const jahrRoh = eins('264', 'c') || eins('260', 'c');
     const jahrMatch = jahrRoh.match(/\b(19|20)\d{2}\b/);
+    const isbnRoh = (eins('020', 'a') || eins('020', '9')).replace(/[^0-9Xx]/g, '');
+    const isbn = /^(?:\d{13}|\d{9}[\dXx])$/.test(isbnRoh) ? isbnRoh : '';
+    const cover = isbn ? `https://portal.dnb.de/opac/mvb/cover?isbn=${isbn}` : '';
 
     ergebnis.push({
       quelle: 'DNB',
@@ -419,7 +426,7 @@ async function sucheDnb(abfrage, format = '') {
       sprache: SPRACHEN[langCode] || 'Deutsch',
       jahr: jahrMatch ? jahrMatch[0] : '',
       verlag,
-      cover: '',
+      cover,
     });
   }
   return ergebnis;
@@ -605,10 +612,11 @@ export async function sucheCover(buch) {
     }
   }
 
-  // Danach Open Library & Google Books prüfen
+  // Danach Open Library, Google Books & DNB prüfen
   const rest = await Promise.allSettled([
     sucheOpenLibrary(q),
     sucheGoogleBooks(q),
+    sucheDnb(titel),
   ]);
   for (const r of rest) {
     if (r.status === 'fulfilled') {

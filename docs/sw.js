@@ -1,7 +1,7 @@
 // Service Worker: App-Dateien und Buchcover offline verfügbar machen.
 // App-Dateien: erst Netz (damit Updates sofort ankommen), nach 1,5 s oder offline aus dem Cache.
 // Cover-Bilder & Schriften: einmal geladen, dann sofort aus dem Cache.
-const CACHE = 'leselog-v13';
+const CACHE = 'leselog-v14';
 const BILDER = 'leselog-bilder-v2'; // bleibt über App-Versionen hinweg erhalten
 const MAX_BILDER = 250;
 const DATEIEN = [
@@ -25,6 +25,7 @@ const BILD_HOSTS = [
   'books.googleusercontent.com',
   'covers.openlibrary.org',
   'lh3.googleusercontent.com',
+  'portal.dnb.de',
 ];
 
 self.addEventListener('install', e => {
