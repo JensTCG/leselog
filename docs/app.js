@@ -2,7 +2,7 @@
 // Enthält absichtlich keine Tabellen-ID, Script-Adresse oder Schlüssel:
 // beides kommt per QR-Code aus der Tabelle („Leselog → Einrichten“) und bleibt nur auf diesem Gerät.
 
-import { URL_MUSTER, ladeDaten, sendeAktion, sucheBuecher } from './api.js';
+import { URL_MUSTER, ladeDaten, sendeAktion, sucheBuecher, sucheCover, normalisiereCoverUrl } from './api.js';
 import { renderStatistik } from './stats.js';
 
 const VERSION = '1.0';
@@ -91,6 +91,8 @@ let filterOffen = false;
 let overlay = null; // null | { typ: 'detail'|'editor'|'einst'|'setup', buch?, neu?, suchTreffer?, suchStatus? }
 let syncLaeuft = false;
 let suchTimer = null;
+const coverVersucht = new Set();
+let coverLadenLaeuft = false;
 
 // ---------- Fehleranzeige ----------
 function zeigeMeldung(text, istFehler = false) {
@@ -325,6 +327,7 @@ function render() {
   } else {
     renderBuecherListe();
   }
+  if (navigator.onLine) ladeFehlendeCover();
 }
 
 function renderOben() {
@@ -370,10 +373,7 @@ function renderOben() {
   `;
 }
 
-function renderBuchCover(b, klein = false) {
-  if (b.cover) {
-    return `<img src="${esc(b.cover)}" alt="${esc(b.titel)}" loading="lazy">`;
-  }
+function renderCoverPlatzhalter(b, klein = false) {
   if (klein) {
     return `<span>${esc((FORMAT_KURZ[b.format] || 'B').slice(0, 3).toUpperCase())}</span>`;
   }
@@ -382,6 +382,44 @@ function renderBuchCover(b, klein = false) {
     <span class="ph-titel">${esc(b.titel)}</span>
     <span class="ph-autor">${esc(b.autor || '–')}</span>
   </div>`;
+}
+
+function renderBuchCover(b, klein = false) {
+  const url = normalisiereCoverUrl(b.cover);
+  if (url) {
+    return `<img src="${esc(url)}" alt="${esc(b.titel)}" loading="lazy" referrerpolicy="no-referrer" data-cover-id="${esc(buchId(b))}" data-cover-klein="${klein ? '1' : '0'}">`;
+  }
+  return renderCoverPlatzhalter(b, klein);
+}
+
+async function ladeFehlendeCover() {
+  if (coverLadenLaeuft || !daten?.buecher?.length || !navigator.onLine) return;
+  const ohne = daten.buecher.filter(b => !b.cover && b.titel && !coverVersucht.has(buchId(b)));
+  if (!ohne.length) return;
+  coverLadenLaeuft = true;
+  try {
+    for (const b of ohne) {
+      const id = buchId(b);
+      coverVersucht.add(id);
+      const url = await sucheCover(b).catch(() => '');
+      if (!url) continue;
+      b.cover = url;
+      merke('daten', daten);
+      render();
+      if (overlay?.typ === 'detail' && overlay.id === id) renderOverlay();
+      if (cfg && !demo && b.zeile) {
+        sendeAktion(cfg, {
+          action: 'updateFields',
+          jahr: b.jahr,
+          zeile: b.zeile,
+          felder: { cover: url },
+          syncId: neueSyncId(),
+        }).catch(() => {});
+      }
+    }
+  } finally {
+    coverLadenLaeuft = false;
+  }
 }
 
 function renderBuchKarte(b) {
@@ -686,7 +724,7 @@ function renderEditorOverlay() {
       ${overlay.suchTreffer.length ? `<div class="treffer-liste">
         ${overlay.suchTreffer.map((t, i) => `
           <button type="button" class="treffer-item" data-treffer="${i}">
-            ${t.cover ? `<img src="${esc(t.cover)}" alt="">` : '<div class="liste-thumb">?</div>'}
+            ${t.cover ? `<img src="${esc(t.cover)}" alt="" referrerpolicy="no-referrer">` : '<div class="liste-thumb">?</div>'}
             <div>
               <div class="tt">${esc(t.titel)}</div>
               <div class="ts">${esc([t.autor, t.seiten ? t.seiten + ' S.' : '', t.jahr, t.sprache].filter(Boolean).join(' · '))}</div>
@@ -800,8 +838,11 @@ function renderEditorOverlay() {
 
       <div class="feld">
         <label for="f-cover">Cover-Bild (URL)</label>
-        <input id="f-cover" name="cover" type="url" value="${esc(b.cover)}" placeholder="Wird über Buchsuche automatisch ausgefüllt">
-        ${b.cover ? `<div class="cover-vorschau"><img src="${esc(b.cover)}" alt="Cover"><button type="button" class="chip" id="btn-cover-weg">Cover entfernen</button></div>` : ''}
+        <div class="heute-zeile">
+          <input id="f-cover" name="cover" type="url" value="${esc(b.cover)}" placeholder="Wird automatisch gesucht oder URL einfügen">
+          <button type="button" class="chip" id="btn-cover-suchen">Suchen</button>
+        </div>
+        <div id="cover-vorschau-wrap">${renderCoverVorschau(b.cover)}</div>
       </div>
 
       <div class="feld">
@@ -821,6 +862,38 @@ function merkeEntwurfWennNeu() {
   }
 }
 
+function renderCoverVorschau(url) {
+  const sauber = normalisiereCoverUrl(url);
+  if (!sauber) return '';
+  return `<div class="cover-vorschau"><img src="${esc(sauber)}" alt="Cover" referrerpolicy="no-referrer"><button type="button" class="chip" id="btn-cover-weg">Cover entfernen</button></div>`;
+}
+
+async function sucheCoverImEditor() {
+  if (overlay?.typ !== 'editor') return;
+  const b = overlay.buch;
+  if (!String(b.titel || '').trim()) {
+    zeigeMeldung('Bitte zuerst einen Titel eingeben.', true);
+    return;
+  }
+  const btn = $('#btn-cover-suchen');
+  if (btn) { btn.disabled = true; btn.textContent = 'Suche …'; }
+  try {
+    const url = await sucheCover(b);
+    if (overlay?.typ !== 'editor') return;
+    if (url) {
+      b.cover = url;
+      merkeEntwurfWennNeu();
+      renderOverlay();
+      zeigeMeldung('Cover gefunden ✓');
+    } else {
+      zeigeMeldung('Kein Cover gefunden. Du kannst auch eine Bild-URL einfügen.', true);
+    }
+  } finally {
+    const b2 = $('#btn-cover-suchen');
+    if (b2) { b2.disabled = false; b2.textContent = 'Suchen'; }
+  }
+}
+
 async function starteBuchsuche() {
   const input = $('#buch-suche-q');
   const q = input?.value.trim();
@@ -830,7 +903,7 @@ async function starteBuchsuche() {
   renderOverlay();
   $('#buch-suche-q').value = q;
 
-  const treffer = await sucheBuecher(q);
+  const treffer = await sucheBuecher(q, overlay.buch?.format || '');
   if (overlay?.typ !== 'editor') return;
   overlay.suchTreffer = treffer;
   overlay.suchStatus = treffer.length ? `${treffer.length} Treffer – tippe einen an zum Übernehmen:` : 'Nichts gefunden. Probiere Titel + Autor oder ISBN.';
@@ -845,6 +918,7 @@ async function speichereEditorForm(event) {
   if (!b.titel) return zeigeMeldung('Bitte einen Titel eingeben.', true);
   b.seiten = Number(b.seiten) || 0;
   b.dauerMinuten = dauerZuMin(b.dauer);
+  b.cover = normalisiereCoverUrl(b.cover);
 
   if (overlay.neu) {
     b._tmpId = neueSyncId();
@@ -1060,6 +1134,7 @@ $('#dbody').addEventListener('click', e => {
     const h = e.target.closest('[data-heute]');
     if (h) { overlay.buch[h.dataset.heute] = heuteIso(); merkeEntwurfWennNeu(); renderOverlay(); return; }
     if (e.target.closest('#btn-buch-suche')) { starteBuchsuche(); return; }
+    if (e.target.closest('#btn-cover-suchen')) { sucheCoverImEditor(); return; }
     if (e.target.closest('#btn-cover-weg')) { overlay.buch.cover = ''; merkeEntwurfWennNeu(); renderOverlay(); return; }
     const tr = e.target.closest('[data-treffer]');
     if (tr) {
@@ -1110,6 +1185,10 @@ $('#dbody').addEventListener('input', e => {
       const info = $('#dauer-info');
       if (info) info.textContent = min ? `≈ ${min} Min. (${(min / 60).toLocaleString('de-DE', { maximumFractionDigits: 1 })} Std.)` : '';
     }
+    if (t.name === 'cover') {
+      const wrap = $('#cover-vorschau-wrap');
+      if (wrap) wrap.innerHTML = renderCoverVorschau(t.value);
+    }
   }
   if (t.dataset?.vorschlag) zeigeVorschlaege(t);
 });
@@ -1132,6 +1211,17 @@ $('#dbody').addEventListener('submit', e => {
 document.addEventListener('click', e => {
   if (!e.target.closest('.feld')) schliesseVorschlaege();
 });
+
+// Fehlerhafte Cover-Bilder automatisch durch den Platzhalter ersetzen
+document.addEventListener('error', e => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.dataset?.coverId) return;
+  const b = findeBuch(img.dataset.coverId) || { titel: img.alt || '', autor: '', format: '' };
+  const klein = img.dataset.coverKlein === '1';
+  const tpl = document.createElement('template');
+  tpl.innerHTML = renderCoverPlatzhalter(b, klein);
+  img.replaceWith(tpl.content);
+}, true);
 
 // Tastatur & Zurück-Geste am Handy
 document.addEventListener('keydown', e => {
