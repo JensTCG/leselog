@@ -1065,6 +1065,7 @@ async function ergaenzeFehlendeInfosImEditor(automatisch = false) {
     if (overlay?.typ !== 'editor' || overlay.buch !== b) return;
     const gefuellt = [];
     if (!b.autor && erg.autor) { b.autor = erg.autor; gefuellt.push('Autor'); }
+    if (!b.sprecher && erg.sprecher) { b.sprecher = erg.sprecher; gefuellt.push('Sprecher/Übersetzer'); }
     if (!b.reihe && erg.reihe) { b.reihe = erg.reihe; gefuellt.push('Reihe'); }
     if (!b.band && erg.band) { b.band = erg.band; gefuellt.push('Band'); }
     if (!b.seiten && erg.seiten) { b.seiten = erg.seiten; gefuellt.push('Seitenanzahl'); }
@@ -1360,6 +1361,7 @@ $('#dbody').addEventListener('click', e => {
       if (t) {
         if (t.titel) overlay.buch.titel = t.titel;
         if (t.autor) overlay.buch.autor = t.autor;
+        if (t.sprecher && !overlay.buch.sprecher) overlay.buch.sprecher = t.sprecher;
         if (t.reihe && !overlay.buch.reihe) overlay.buch.reihe = t.reihe;
         if (t.band && !overlay.buch.band) overlay.buch.band = t.band;
         if (t.seiten) overlay.buch.seiten = t.seiten;
@@ -1371,7 +1373,7 @@ $('#dbody').addEventListener('click', e => {
           else if (/manga/i.test(t.genre || '')) overlay.buch.format = 'Manga';
         }
         overlay.suchTreffer = [];
-        const fehltInfos = !overlay.buch.seiten || !overlay.buch.genre || !overlay.buch.cover || !overlay.buch.autor;
+        const fehltInfos = !overlay.buch.seiten || !overlay.buch.sprecher || !overlay.buch.genre || !overlay.buch.cover || !overlay.buch.autor;
         overlay.suchStatus = fehltInfos
           ? `„${t.titel}“ übernommen – suche fehlende Infos …`
           : `„${t.titel}“ übernommen ✓`;

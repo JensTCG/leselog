@@ -42,11 +42,19 @@ export async function sendeAktion(cfg, nutzlast) {
 
 const SPRACHEN = {
   de: 'Deutsch',
+  ger: 'Deutsch',
+  deu: 'Deutsch',
   en: 'Englisch',
+  eng: 'Englisch',
   fr: 'Französisch',
+  fre: 'Französisch',
+  fra: 'Französisch',
   es: 'Spanisch',
+  spa: 'Spanisch',
   it: 'Italienisch',
+  ita: 'Italienisch',
   ja: 'Japanisch',
+  jpn: 'Japanisch',
 };
 
 export function normalisiereCoverUrl(url) {
@@ -100,8 +108,9 @@ export function erkenneReiheUndBand(titel) {
     }
   }
 
-  // Zahl am Ende: "BLAME! Master Edition 4", "Bakuman.01", "Bakuman. 01", "One Piece 105", "Jujutsu Kaisen 0"
-  const ende = s.match(/^(.+?)(?:\s+|[.\-_]+)\s*0*(\d{1,3})$/);
+  // Zahl am Ende oder vor einem Untertitel (": ..."): "BLAME! Master Edition 4", "Bakuman.01", "Bakuman. 01: Traum und Realität"
+  const haupt = s.split(/\s*[:]\s*/)[0].trim();
+  const ende = haupt.match(/^(.+?)(?:\s+|[.\-_]+)\s*0*(\d{1,3})$/);
   if (ende) {
     const reihe = ende[1].replace(/[-–—:,.\s]+$/g, '').trim();
     if (/[a-zA-ZäöüÄÖÜß]{2}/.test(reihe)) {
@@ -290,6 +299,128 @@ async function sucheOpenLibrary(abfrage, format = '') {
   }).filter(b => b.titel);
 }
 
+function dreheAutorName(name) {
+  const s = String(name || '').replace(/,\s*$/, '').trim();
+  const m = s.match(/^([^,]+),\s*(.+)$/);
+  return m ? `${m[2].trim()} ${m[1].trim()}` : s;
+}
+
+function parseDnbRecords(xml) {
+  const decodeXml = s => String(s || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+
+  const bloecke = String(xml || '').split('<recordData>').slice(1).map(s => s.split('</recordData>')[0]);
+  return bloecke.map(rec => {
+    const felder = [];
+    const dfRe = /<datafield\s+tag="(\d+)"[^>]*>([\s\S]*?)<\/datafield>/g;
+    let m;
+    while ((m = dfRe.exec(rec))) {
+      const sub = {};
+      const sfRe = /<subfield\s+code="([^"]+)">([\s\S]*?)<\/subfield>/g;
+      let sm;
+      while ((sm = sfRe.exec(m[2]))) {
+        const k = sm[1];
+        const v = decodeXml(sm[2]).trim();
+        if (!sub[k]) sub[k] = [];
+        sub[k].push(v);
+      }
+      felder.push({ tag: m[1], sub });
+    }
+    return felder;
+  });
+}
+
+async function sucheDnb(abfrage, format = '') {
+  const q = String(abfrage || '').trim();
+  if (!q) return [];
+  const istIsbn = /^[\dXx-]{10,17}$/.test(q.replace(/\s+/g, ''));
+  const sruQ = istIsbn ? `num=${q.replace(/[-\s]/g, '')}` : q.replace(/[=<>"]/g, ' ');
+  const url = 'https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&query='
+    + encodeURIComponent(sruQ)
+    + '&recordSchema=MARC21-xml&maximumRecords=8';
+  const r = await fetch(url);
+  if (!r.ok) return [];
+  const xml = await r.text();
+  const records = parseDnbRecords(xml);
+
+  const ergebnis = [];
+  for (const felder of records) {
+    const alle = tag => felder.filter(f => f.tag === tag);
+    const eins = (tag, code) => alle(tag)[0]?.sub[code]?.[0] || '';
+
+    const titelRoh = eins('245', 'a').replace(/\s*[/:;]\s*$/, '').trim();
+    if (!titelRoh) continue;
+    const bandTeil = eins('245', 'n').replace(/\s*[/:;.,]\s*$/, '').trim();
+    const titel = bandTeil && !titelRoh.includes(bandTeil) ? `${titelRoh} ${bandTeil}` : titelRoh;
+    const untertitel = eins('245', 'b').replace(/\s*[/:;]\s*$/, '').trim();
+
+    const autoren = [];
+    const sprecher = [];
+    for (const f of [...alle('100'), ...alle('700')]) {
+      const name = dreheAutorName(f.sub.a?.[0] || '');
+      if (!name) continue;
+      const rollen = (f.sub['4'] || []).map(x => x.toLowerCase());
+      if (rollen.includes('trl') || rollen.includes('nrt')) {
+        if (!sprecher.includes(name)) sprecher.push(name);
+      } else if (!rollen.length || rollen.includes('aut') || rollen.includes('ill') || f.tag === '100') {
+        if (!autoren.includes(name)) autoren.push(name);
+      }
+    }
+
+    const umfang = alle('300').map(f => f.sub.a?.[0] || '').join(' ');
+    const seitenMatch = umfang.match(/\b(\d{2,4})\s*(?:Seiten|S\.)/i);
+    const seitenRoh = seitenMatch ? Number(seitenMatch[1]) : 0;
+    const seiten = (seitenRoh >= 10 && seitenRoh <= 5000) ? seitenRoh : 0;
+
+    const erkannt = erkenneReiheUndBand(titel);
+    const reihe490 = (eins('490', 'a') || eins('830', 'a')).replace(/[;.\s]+$/, '').trim();
+    const band490Raw = (eins('490', 'v') || eins('830', 'v')).trim();
+    const band490Match = band490Raw.match(/0*(\d{1,3})/);
+    const reihe = reihe490 || erkannt.reihe;
+    const band = band490Match ? band490Match[1] : erkannt.band;
+
+    const langCode = eins('041', 'a').toLowerCase();
+    const origLang = eins('041', 'h').toLowerCase();
+    const ddc = eins('082', 'a');
+
+    let genre = '';
+    if (ddc.startsWith('741.5') && origLang === 'jpn') {
+      genre = 'Manga';
+    } else if (ddc.startsWith('741.5')) {
+      genre = format === 'Manga' ? 'Manga' : 'Comic / Manga';
+    } else {
+      const gattungen = [...alle('655'), ...alle('650')].map(f => f.sub.a?.[0] || '').filter(Boolean);
+      if (gattungen.some(g => /\bmanga\b/i.test(g))) genre = 'Manga';
+      else if (gattungen.length) genre = normalisiereGenre(gattungen[0], format);
+    }
+
+    const verlag = (eins('264', 'b') || eins('260', 'b')).replace(/[,;\s]+$/, '').trim();
+    const jahrRoh = eins('264', 'c') || eins('260', 'c');
+    const jahrMatch = jahrRoh.match(/\b(19|20)\d{2}\b/);
+
+    ergebnis.push({
+      quelle: 'DNB',
+      titel,
+      untertitel,
+      autor: autoren.slice(0, 2).join(', '),
+      sprecher: sprecher.slice(0, 2).join(', '),
+      reihe,
+      band,
+      seiten,
+      genre,
+      sprache: SPRACHEN[langCode] || 'Deutsch',
+      jahr: jahrMatch ? jahrMatch[0] : '',
+      verlag,
+      cover: '',
+    });
+  }
+  return ergebnis;
+}
+
 function normalisiereSchluessel(text) {
   return String(text || '')
     .toLowerCase()
@@ -301,9 +432,11 @@ function normalisiereSchluessel(text) {
 }
 
 function fuehreTrefferZusammen(ziel, quelle) {
-  if (!ziel.seiten && quelle.seiten) ziel.seiten = quelle.seiten;
+  // DNB-Seitenzahlen (exakte deutsche Ausgabe) bevorzugen, falls vorhanden
+  if (quelle.seiten && (!ziel.seiten || quelle.quelle === 'DNB')) ziel.seiten = quelle.seiten;
   if (!ziel.cover && quelle.cover) ziel.cover = quelle.cover;
   if (!ziel.autor && quelle.autor) ziel.autor = quelle.autor;
+  if (!ziel.sprecher && quelle.sprecher) ziel.sprecher = quelle.sprecher;
   if (!ziel.genre && quelle.genre) ziel.genre = quelle.genre;
   if (!ziel.sprache && quelle.sprache) ziel.sprache = quelle.sprache;
   if (!ziel.jahr && quelle.jahr) ziel.jahr = quelle.jahr;
@@ -318,8 +451,9 @@ export async function sucheBuecher(abfrage, format = '') {
   const itunesMedia = format === 'Hörbuch' ? 'audiobook' : 'ebook';
   const quellen = await Promise.allSettled([
     sucheItunes(q, itunesMedia, 'de', format),
-    sucheGoogleBooks(q, format),
+    sucheDnb(q, format),
     sucheOpenLibrary(q, format),
+    sucheGoogleBooks(q, format),
   ]);
   const alle = quellen.flatMap(r => (r.status === 'fulfilled' ? r.value : []));
 
@@ -368,13 +502,15 @@ export async function ergaenzeBuchinfos(buch) {
   const format = String(buch?.format || '').trim();
   const erkannt = erkenneReiheUndBand(titel);
   const zielBand = String(buch?.band || erkannt.band || '').trim();
-  const zielNorm = normalisiereSchluessel(titel);
-  const sauberTitel = bereinigeSuchbegriff(titel) || titel;
+  const hauptTitel = titel.split(/\s*[:]\s*/)[0].trim();
+  const zielNorm = normalisiereSchluessel(hauptTitel || titel);
+  const sauberTitel = bereinigeSuchbegriff(hauptTitel || titel) || titel;
   const qMitAutor = autor ? `${sauberTitel} ${bereinigeSuchbegriff(autor)}` : sauberTitel;
   const media = format === 'Hörbuch' ? 'audiobook' : 'ebook';
 
-  // Open Library funktioniert am zuverlässigsten mit bereinigtem Titel (ohne & oder führende Nullen)
+  // DNB (exakte deutsche Ausgaben) + Open Library + Google Books parallel abfragen
   const anfragen = [
+    sucheDnb(hauptTitel || titel, format),
     sucheOpenLibrary(sauberTitel, format),
     sucheGoogleBooks(sauberTitel, format),
   ];
@@ -399,21 +535,25 @@ export async function ergaenzeBuchinfos(buch) {
 
   let passend = kandidaten.filter(passt);
 
-  // Fallback: Falls noch keine Seitenzahl da ist und ein Autor bekannt ist, auch mit Titel + Nachname suchen
-  if (!passend.some(k => k.seiten) && autor) {
-    try {
-      const extra = await sucheOpenLibrary(qMitAutor, format);
-      kandidaten = kandidaten.concat(extra);
-      passend = kandidaten.filter(passt);
-    } catch {}
+  // Fallback: Falls noch keine Seitenzahl da ist, auch mit bereinigtem Titel bei DNB & Titel+Autor bei Open Library suchen
+  if (!passend.some(k => k.seiten)) {
+    const extra = await Promise.allSettled([
+      sauberTitel !== (hauptTitel || titel) ? sucheDnb(sauberTitel, format) : Promise.resolve([]),
+      autor ? sucheOpenLibrary(qMitAutor, format) : Promise.resolve([]),
+    ]);
+    kandidaten = kandidaten.concat(extra.flatMap(r => (r.status === 'fulfilled' ? r.value : [])));
+    passend = kandidaten.filter(passt);
   }
 
   const erg = {};
   if (erkannt.reihe) erg.reihe = erkannt.reihe;
   if (erkannt.band) erg.band = erkannt.band;
 
-  // Exakte Titel-Treffer & deutsche Ausgaben bevorzugen
+  // DNB (exakte deutsche Ausgabe) & exakte Titel-Treffer zuerst
   passend.sort((a, b) => {
+    const aDnb = Number(a.quelle === 'DNB');
+    const bDnb = Number(b.quelle === 'DNB');
+    if (aDnb !== bDnb) return bDnb - aDnb;
     const aExakt = Number(normalisiereSchluessel(a.titel) === zielNorm);
     const bExakt = Number(normalisiereSchluessel(b.titel) === zielNorm);
     if (aExakt !== bExakt) return bExakt - aExakt;
@@ -422,6 +562,7 @@ export async function ergaenzeBuchinfos(buch) {
 
   for (const k of passend) {
     if (!erg.autor && k.autor) erg.autor = k.autor;
+    if (!erg.sprecher && k.sprecher) erg.sprecher = k.sprecher;
     if (!erg.seiten && k.seiten) erg.seiten = k.seiten;
     if (!erg.genre && k.genre) erg.genre = k.genre;
     if (!erg.sprache && k.sprache) erg.sprache = k.sprache;
