@@ -590,21 +590,54 @@ export async function sucheCover(buch) {
   const titel = String(buch?.titel || '').trim();
   if (!titel) return '';
   const autor = String(buch?.autor || '').trim();
-  const q = autor ? `${titel} ${autor}` : titel;
+  const sprache = String(buch?.sprache || '').trim();
+  const istDeutsch = !sprache || /deutsch/i.test(sprache);
   const istHoerbuch = buch?.format === 'Hörbuch';
-  const titelNorm = titel.toLowerCase();
+  const erkannt = erkenneReiheUndBand(titel);
+  const zielBand = String(buch?.band || erkannt.band || '').trim();
+  const zielNorm = normalisiereSchluessel(titel);
+  const hauptNorm = normalisiereSchluessel(titel.split(/\s*[:]\s*/)[0]);
+  const q = autor ? `${titel} ${autor}` : titel;
 
-  const waehleBestes = liste => {
-    const mitCover = (liste || []).filter(t => t.cover);
-    if (!mitCover.length) return '';
-    const exakt = mitCover.find(t => t.titel.toLowerCase().includes(titelNorm) || titelNorm.includes(t.titel.toLowerCase()));
-    return (exakt || mitCover[0]).cover;
+  const passtCover = t => {
+    if (!t?.cover) return false;
+    const kn = normalisiereSchluessel(t.titel);
+    if (!kn || kn.length < 2) return false;
+    const exakt = kn === zielNorm || kn === hauptNorm;
+    const titelAehnlich = exakt || kn.includes(zielNorm) || zielNorm.includes(kn) || (hauptNorm.length >= 4 && (kn.includes(hauptNorm) || hauptNorm.includes(kn)));
+    if (!titelAehnlich) return false;
+    if (zielBand) {
+      if (t.band && String(t.band) !== zielBand) return false;
+      if (!t.band && !new RegExp(`\\b${zielBand}\\b`).test(kn)) return false;
+      if (/\b\d+\s*[-–]\s*\d+\b/.test(t.titel)) return false;
+    }
+    if (autor && !exakt && !autorPasst(autor, t.autor)) return false;
+    return true;
   };
 
-  // Zuerst gezielt im passenden Katalog (Apple Hörbücher / Apple Books) suchen
+  const waehleBestes = liste => {
+    const passend = (liste || []).filter(passtCover);
+    if (!passend.length) return '';
+    // Exakte Titel- und Sprachtreffer bevorzugen
+    passend.sort((a, b) => {
+      const aExakt = Number(normalisiereSchluessel(a.titel) === zielNorm);
+      const bExakt = Number(normalisiereSchluessel(b.titel) === zielNorm);
+      if (aExakt !== bExakt) return bExakt - aExakt;
+      if (istDeutsch) {
+        const aDe = Number(/deutsch/i.test(a.sprache || ''));
+        const bDe = Number(/deutsch/i.test(b.sprache || ''));
+        if (aDe !== bDe) return bDe - aDe;
+      }
+      return 0;
+    });
+    return passend[0].cover;
+  };
+
+  // 1. Zuerst Apple DE (bzw. bei englischen Büchern auch US) im passenden Katalog
   const mediaReihenfolge = istHoerbuch ? ['audiobook', 'ebook'] : ['ebook', 'audiobook'];
+  const laender = istDeutsch ? ['de'] : ['us', 'de'];
   for (const media of mediaReihenfolge) {
-    for (const country of ['de', 'us']) {
+    for (const country of laender) {
       try {
         const hit = waehleBestes(await sucheItunes(q, media, country));
         if (hit) return hit;
@@ -612,11 +645,18 @@ export async function sucheCover(buch) {
     }
   }
 
-  // Danach Open Library, Google Books & DNB prüfen
+  // 2. Bei deutschen Print-Büchern/Comics/Manga: Deutsche Nationalbibliothek (offizielle Verlagscover)
+  if (istDeutsch && !istHoerbuch) {
+    try {
+      const hit = waehleBestes(await sucheDnb(titel));
+      if (hit) return hit;
+    } catch {}
+  }
+
+  // 3. Danach Google Books & Open Library (ebenfalls nur exakte/passende Treffer)
   const rest = await Promise.allSettled([
-    sucheOpenLibrary(q),
     sucheGoogleBooks(q),
-    sucheDnb(titel),
+    sucheOpenLibrary(q),
   ]);
   for (const r of rest) {
     if (r.status === 'fulfilled') {
@@ -625,10 +665,10 @@ export async function sucheCover(buch) {
     }
   }
 
-  // Fallback nur mit Titel, falls Autor abweicht
+  // 4. Fallback nur mit Titel auf Apple DE (falls Autor abweicht), aber weiterhin strikt geprüft
   if (autor) {
     try {
-      const hit = waehleBestes(await sucheItunes(titel, mediaReihenfolge[0], 'de'));
+      const hit = waehleBestes(await sucheItunes(titel, mediaReihenfolge[0], istDeutsch ? 'de' : 'us'));
       if (hit) return hit;
     } catch {}
   }
