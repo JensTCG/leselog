@@ -361,8 +361,13 @@ async function sucheDnb(abfrage, format = '') {
       .trim();
     const titelRoh = bereinigeDnbFeld(eins('245', 'a'));
     if (!titelRoh) continue;
-    const bandTeil = bereinigeDnbFeld(eins('245', 'n'));
-    const titel = bandTeil && !titelRoh.includes(bandTeil) ? `${titelRoh} ${bandTeil}` : titelRoh;
+    const bandTeilRoh = bereinigeDnbFeld(eins('245', 'n'));
+    const bandTeil = /^\[?\s*(?:\.{2,3}|…)\s*\]?$/.test(bandTeilRoh) ? '' : bandTeilRoh;
+    const teilTitel = bereinigeDnbFeld(eins('245', 'p'));
+    let titel = bandTeil && !titelRoh.includes(bandTeil) ? `${titelRoh} ${bandTeil}` : titelRoh;
+    if (teilTitel && !titel.toLowerCase().includes(teilTitel.toLowerCase())) {
+      titel = `${titel}: ${teilTitel}`;
+    }
     const untertitel = bereinigeDnbFeld(eins('245', 'b'));
 
     const autoren = [];
@@ -379,7 +384,7 @@ async function sucheDnb(abfrage, format = '') {
     }
 
     const umfang = alle('300').map(f => f.sub.a?.[0] || '').join(' ');
-    const seitenMatch = umfang.match(/\b(\d{2,4})\s*(?:Seiten|S\.)/i);
+    const seitenMatch = umfang.match(/(?:^|[\s\[])(\d{2,4})\]?\s*(?:Seiten|S\.)/i);
     const seitenRoh = seitenMatch ? Number(seitenMatch[1]) : 0;
     const seiten = (seitenRoh >= 10 && seitenRoh <= 5000) ? seitenRoh : 0;
 
