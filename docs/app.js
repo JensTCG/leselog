@@ -984,7 +984,8 @@ function renderEditorOverlay() {
         <div class="feld">
           <label for="f-ende">Enddatum</label>
           <div class="heute-zeile">
-            <input id="f-ende" name="enddatum" type="date" value="${esc(b.enddatum)}">
+            <input id="f-ende" name="enddatum" type="date" value="${esc(b.enddatum)}" ${b.startdatum ? `min="${esc(b.startdatum)}"` : ''}>
+            ${b.startdatum ? '<button type="button" class="chip" id="btn-ende-wie-start">= Start</button>' : ''}
             <button type="button" class="chip" data-heute="enddatum">Heute</button>
           </div>
         </div>
@@ -1373,7 +1374,10 @@ $('#dbody').addEventListener('click', e => {
     if (!b) return;
     const neuStatus = qs.dataset.quickStatus;
     const felder = { status: neuStatus };
-    if (neuStatus === 'Beendet' && !b.enddatum) felder.enddatum = heuteIso();
+    if (neuStatus === 'Beendet' && !b.enddatum) {
+      const heute = heuteIso();
+      felder.enddatum = (b.startdatum && b.startdatum > heute) ? b.startdatum : heute;
+    }
     if (neuStatus === 'Am Lesen' && !b.startdatum) felder.startdatum = heuteIso();
     quickUpdate(b, felder, e);
     return;
@@ -1393,15 +1397,40 @@ $('#dbody').addEventListener('click', e => {
     const es = e.target.closest('[data-ed-status]');
     if (es) {
       overlay.buch.status = es.dataset.edStatus;
-      if (overlay.buch.status === 'Beendet' && !overlay.buch.enddatum) overlay.buch.enddatum = heuteIso();
+      if (overlay.buch.status === 'Beendet') {
+        if (!overlay.buch.enddatum) overlay.buch.enddatum = overlay.buch.startdatum || heuteIso();
+        else if (overlay.buch.startdatum && overlay.buch.enddatum < overlay.buch.startdatum) {
+          overlay.buch.enddatum = overlay.buch.startdatum;
+        }
+      }
       merkeEntwurfWennNeu();
       renderOverlay();
       return;
     }
     const est = e.target.closest('[data-ed-stern]');
     if (est) { overlay.buch.bewertung = Number(est.dataset.edStern); merkeEntwurfWennNeu(); renderOverlay(); return; }
+    if (e.target.closest('#btn-ende-wie-start') && overlay.buch.startdatum) {
+      overlay.buch.enddatum = overlay.buch.startdatum;
+      merkeEntwurfWennNeu();
+      renderOverlay();
+      return;
+    }
     const h = e.target.closest('[data-heute]');
-    if (h) { overlay.buch[h.dataset.heute] = heuteIso(); merkeEntwurfWennNeu(); renderOverlay(); return; }
+    if (h) {
+      const feld = h.dataset.heute;
+      const altStart = overlay.buch.startdatum;
+      const heute = heuteIso();
+      overlay.buch[feld] = heute;
+      if (feld === 'startdatum') {
+        if ((overlay.buch.status === 'Beendet' && (!overlay.buch.enddatum || overlay.buch.enddatum === altStart))
+            || (overlay.buch.enddatum && overlay.buch.enddatum < heute)) {
+          overlay.buch.enddatum = heute;
+        }
+      }
+      merkeEntwurfWennNeu();
+      renderOverlay();
+      return;
+    }
     if (e.target.closest('#btn-buch-suche')) { starteBuchsuche(); return; }
     if (e.target.closest('#btn-infos-suchen')) { ergaenzeFehlendeInfosImEditor(false); return; }
     if (e.target.closest('#btn-cover-suchen')) { sucheCoverImEditor(); return; }
@@ -1474,7 +1503,19 @@ $('#dbody').addEventListener('input', e => {
   if (overlay?.typ !== 'editor') return;
   const t = e.target;
   if (t.name && t.name in overlay.buch) {
+    const altWert = overlay.buch[t.name];
     overlay.buch[t.name] = t.value;
+    if (t.name === 'startdatum') {
+      const endeInput = $('#f-ende');
+      if (endeInput) endeInput.min = t.value || '';
+      if (t.value && (
+        (overlay.buch.status === 'Beendet' && (!overlay.buch.enddatum || overlay.buch.enddatum === altWert))
+        || (overlay.buch.enddatum && overlay.buch.enddatum < t.value)
+      )) {
+        overlay.buch.enddatum = t.value;
+        if (endeInput) endeInput.value = t.value;
+      }
+    }
     merkeEntwurfWennNeu();
     if (t.name === 'dauer') {
       const min = dauerZuMin(t.value);
