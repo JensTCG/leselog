@@ -522,6 +522,7 @@ function renderBuchKarte(b) {
 
   if (darstellung === 'liste') {
     const zeigeBand = b.band && !titelHatBand(b.titel, b.band);
+    const ende = b.status === 'Beendet' ? deDatum(b.enddatum) : '';
     return `<button class="liste-item" data-oeffne="${esc(id)}">
       <div class="liste-thumb${quadrat}">${renderBuchCover(b, true)}</div>
       <div class="liste-info">
@@ -530,6 +531,7 @@ function renderBuchKarte(b) {
       </div>
       <div class="liste-rechts">
         <span>${esc(statusLabel(b.status))}</span>
+        ${ende ? `<span class="ldatum">${esc(ende)}</span>` : ''}
         ${b.bewertung ? `<span class="sterne-klein">${sterneText(b.bewertung)}</span>` : ''}
       </div>
     </button>`;
