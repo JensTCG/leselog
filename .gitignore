@@ -1,0 +1,6 @@
+.DS_Store
+.stignore
+.clasp.json
+script/.clasp.json
+script/deployment-id.txt
+node_modules/
