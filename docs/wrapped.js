@@ -1,5 +1,5 @@
-// Leselog – Einheitliches Statistikblatt für jeden Monat (12) und das gesamte Jahr (13. Bild).
-// Kein Bento/Poster-Wechsel, keine Cover, keine abgeschnittenen Namen – immer im aktiven App-Theme.
+// Leselog – Einheitliches Statistikblatt (12 Monate + 1 Jahresbild, 9:16 Story & 4:5 Karte).
+// Klare Typografie-Hierarchie (nur 3 Schriftgrößen), exakte vertikale Zentrierung, keine Cover, keine abgeschnittenen Namen.
 
 import { holeFortschritt, berechneGehoerteMinuten, berechneGeleseneSeiten, minZuHm } from './fortschritt.js';
 
@@ -44,7 +44,6 @@ function berechneStatDaten(alleBuecher, jahr, lokalFortschritt, monat, ziele) {
   const beendet = liste.filter(b => b.status === 'Beendet');
   const angefangen = liste.filter(b => b.status === 'Am Lesen');
 
-  // Kumulativer Jahresziel-Stand bis inkl. gewähltem Monat
   const jahresZiel = jahr !== 'alle' ? Number(ziele?.[jahr] || 0) : 0;
   const kumuliertBisMonat = istMonat
     ? jahrListe.filter(b => {
@@ -54,20 +53,12 @@ function berechneStatDaten(alleBuecher, jahr, lokalFortschritt, monat, ziele) {
       }).length
     : jahrListe.filter(b => b.status === 'Beendet').length;
 
-  // Format-Aufschlüsselung
-  const gesBeendet = Math.max(1, beendet.length);
   const aktiveFormate = FORMAT_LABELS.map(([id, sing, plur]) => {
     const n = beendet.filter(b => b.format === id).length;
-    return {
-      id,
-      anzahl: n,
-      pct: Math.round((n / gesBeendet) * 100),
-      text: `${n} ${n === 1 ? sing : plur}`,
-    };
+    return { id, anzahl: n, text: `${n} ${n === 1 ? sing : plur}` };
   }).filter(f => f.anzahl > 0);
   const formatZeile = aktiveFormate.map(f => f.text).join('  ·  ');
 
-  // Seiten & Hörbuch-Minuten (inkl. laufender Titel im Zeitraum)
   const seiten = beendet
     .filter(b => b.format !== 'Hörbuch')
     .reduce((s, b) => s + (b.seiten || 0), 0)
@@ -83,7 +74,6 @@ function berechneStatDaten(alleBuecher, jahr, lokalFortschritt, monat, ziele) {
       .reduce((s, b) => s + berechneGehoerteMinuten(b, holeFortschritt(b, lokalFortschritt)), 0);
   const hoerStd = hoerMin / 60;
 
-  // Autoren & Top-Autor
   const autorMap = new Map();
   beendet.forEach(b => {
     const a = String(b.autor || '').trim();
@@ -91,7 +81,6 @@ function berechneStatDaten(alleBuecher, jahr, lokalFortschritt, monat, ziele) {
   });
   const topAutor = [...autorMap.entries()].sort((a, b) => b[1] - a[1])[0] || null;
 
-  // Bewertungen & Sterne-Verteilung
   const bewertet = beendet.filter(b => b.bewertung > 0);
   const schnitt = bewertet.length
     ? bewertet.reduce((s, b) => s + b.bewertung, 0) / bewertet.length
@@ -101,7 +90,6 @@ function berechneStatDaten(alleBuecher, jahr, lokalFortschritt, monat, ziele) {
     return { sterne: s, anzahl: n, pct: bewertet.length ? Math.round((n / bewertet.length) * 100) : 0 };
   });
 
-  // Genres
   const genreMap = new Map();
   beendet.forEach(b => {
     String(b.genre || '').split('/').map(s => s.trim()).filter(Boolean).forEach(g => {
@@ -116,7 +104,6 @@ function berechneStatDaten(alleBuecher, jahr, lokalFortschritt, monat, ziele) {
     pct: Math.round((n / genreSumme) * 100),
   }));
 
-  // Monatsverteilung im Jahr (nur fürs Jahresbild)
   const proMonat = Array(12).fill(0);
   jahrListe.filter(b => b.status === 'Beendet').forEach(b => {
     const m = monatVonBuch(b, lokalFortschritt);
@@ -128,7 +115,6 @@ function berechneStatDaten(alleBuecher, jahr, lokalFortschritt, monat, ziele) {
     if (n > maxM) { maxM = n; besterMonatIdx = i; }
   });
 
-  // Rekorde (nur für Formate, die tatsächlich vorhanden sind)
   const minMax = (arr, key) => {
     if (!arr.length) return null;
     let lang = arr[0];
@@ -154,7 +140,6 @@ function berechneStatDaten(alleBuecher, jahr, lokalFortschritt, monat, ziele) {
     angefangenAnzahl: angefangen.length,
     jahresZiel,
     kumuliertBisMonat,
-    aktiveFormate,
     formatZeile,
     seiten,
     hoerMin,
@@ -188,13 +173,12 @@ function leseThemeFarben() {
   if (istSpecial) {
     return {
       modus: 'special',
-      bg: '#08070D',
-      card: '#141222',
+      bg: '#09080F',
+      card: '#151324',
       text: varVal('--text', '#FAF6EC'),
-      muted: varVal('--muted', '#B6AFCA'),
+      muted: varVal('--muted', '#B8B1CC'),
       accent: varVal('--accent', '#FFC72C'),
-      accent2: varVal('--neon2', '#FF007F'),
-      line: 'rgba(255, 199, 44, 0.28)',
+      line: 'rgba(255, 199, 44, 0.22)',
       barTrack: 'rgba(255, 255, 255, 0.12)',
     };
   }
@@ -202,25 +186,23 @@ function leseThemeFarben() {
     return {
       modus: 'dark',
       bg: varVal('--bg', '#111111'),
-      card: '#1B1B1B',
+      card: '#1C1C1C',
       text: varVal('--text', '#FFFFFF'),
-      muted: varVal('--muted', '#BBBBBB'),
+      muted: varVal('--muted', '#B8B8B8'),
       accent: varVal('--accent', '#E5483B'),
-      accent2: varVal('--accent', '#E5483B'),
-      line: 'rgba(255, 255, 255, 0.18)',
+      line: 'rgba(255, 255, 255, 0.14)',
       barTrack: 'rgba(255, 255, 255, 0.12)',
     };
   }
   return {
     modus: 'light',
-    bg: '#F7F6F2',
+    bg: '#F5F4F0',
     card: '#FFFFFF',
-    text: varVal('--text', '#111111'),
-    muted: varVal('--muted', '#555555'),
+    text: varVal('--text', '#141414'),
+    muted: varVal('--muted', '#5A5A5A'),
     accent: varVal('--accent', '#D7372B'),
-    accent2: '#111111',
-    line: 'rgba(17, 17, 17, 0.16)',
-    barTrack: 'rgba(17, 17, 17, 0.10)',
+    line: 'rgba(20, 20, 20, 0.12)',
+    barTrack: 'rgba(20, 20, 20, 0.10)',
   };
 }
 
@@ -239,7 +221,7 @@ function rundeEcken(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function zeichneKarte(ctx, x, y, w, h, fill, border, radius = 20) {
+function zeichneBox(ctx, x, y, w, h, fill, border, radius = 22) {
   ctx.fillStyle = fill;
   rundeEcken(ctx, x, y, w, h, radius);
   ctx.fill();
@@ -250,7 +232,6 @@ function zeichneKarte(ctx, x, y, w, h, fill, border, radius = 20) {
   }
 }
 
-// Bricht Text sauber an Wortgrenzen um, ohne jemals Buchstaben abzuschneiden
 function brecheTextUm(ctx, text, maxW) {
   const worte = String(text || '').trim().split(/\s+/).filter(Boolean);
   if (!worte.length) return [''];
@@ -269,7 +250,6 @@ function brecheTextUm(ctx, text, maxW) {
   return zeilen;
 }
 
-// Passt Schriftgröße sanft an, falls ein Text sonst zu viele Zeilen bräuchte – schneidet niemals ab
 function bereiteTextAuf(ctx, text, maxW, weight, startSize, minSize, family, maxZeilen = 2) {
   let size = startSize;
   let zeilen = [];
@@ -284,54 +264,107 @@ function bereiteTextAuf(ctx, text, maxW, weight, startSize, minSize, family, max
   return { size, zeilen, font: `${weight} ${size}px ${family}` };
 }
 
-function zeichneTrennlinie(ctx, x1, x2, y, farbe) {
-  ctx.strokeStyle = farbe;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(x1, y);
-  ctx.lineTo(x2, y);
-  ctx.stroke();
+function zeichneZeilenMittig(ctx, zeilen, x, mitteY, zeilenAbstand, align = 'left') {
+  ctx.textAlign = align;
+  ctx.textBaseline = 'middle';
+  const gesamtH = (zeilen.length - 1) * zeilenAbstand;
+  const startY = mitteY - gesamtH / 2;
+  zeilen.forEach((z, i) => ctx.fillText(z, x, startY + i * zeilenAbstand));
 }
 
-// ---------- Monats-Statistikblatt (zeigt ausschließlich den gewählten Monat) ----------
+// Einheitliche Typografie-Skala (nur 3 klare Größen + Haupttitel)
+function typo(istStory) {
+  return istStory
+    ? {
+        titel: 72,
+        label: 24,   // einheitliche Überschrift in jeder Box
+        zahl: 62,    // große Kennzahl
+        text: 27,    // einheitlicher Fließtext & Werte
+        klein: 22,   // Monats-Labels & Unterzeile
+      }
+    : {
+        titel: 58,
+        label: 21,
+        zahl: 50,
+        text: 23,
+        klein: 19,
+      };
+}
+
+// KPI-Kachel: Überschrift OBEN, Zahl DARUNTER, sauber zentriert
+function zeichneKpiKachel(ctx, x, y, w, h, label, wert, unterzeile, theme, T, hervorheben = false) {
+  zeichneBox(ctx, x, y, w, h, theme.card, hervorheben ? theme.accent : theme.line, 22);
+  const cx = x + w / 2;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  if (unterzeile) {
+    ctx.fillStyle = theme.muted;
+    ctx.font = `700 ${T.label}px sans-serif`;
+    ctx.fillText(label, cx, y + h * 0.24);
+
+    ctx.fillStyle = hervorheben ? theme.accent : theme.text;
+    ctx.font = `900 ${T.zahl}px sans-serif`;
+    ctx.fillText(wert, cx, y + h * 0.56);
+
+    ctx.fillStyle = theme.muted;
+    ctx.font = `500 ${T.klein}px sans-serif`;
+    ctx.fillText(unterzeile, cx, y + h * 0.84);
+  } else {
+    ctx.fillStyle = theme.muted;
+    ctx.font = `700 ${T.label}px sans-serif`;
+    ctx.fillText(label, cx, y + h * 0.30);
+
+    ctx.fillStyle = hervorheben ? theme.accent : theme.text;
+    ctx.font = `900 ${T.zahl}px sans-serif`;
+    ctx.fillText(wert, cx, y + h * 0.66);
+  }
+}
+
+// ---------- Monatsblatt (zeigt ausschließlich den gewählten Monat) ----------
 
 function zeichneMonatsBlatt(ctx, W, H, d, theme, istStory) {
-  const pad = 64;
+  const T = typo(istStory);
+  const pad = 60;
   const innerW = W - pad * 2;
   const gap = istStory ? 24 : 18;
-  let y = istStory ? 104 : 74;
+  let y = istStory ? 84 : 60;
 
-  // 1. Kopfzeile
+  // 1. Kopfzeile (sauber zentriert, kein dicker Balken oben)
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
   ctx.fillStyle = theme.accent;
-  ctx.font = '700 24px monospace';
-  ctx.fillText('LESELOG · MONATSSTATISTIK', pad, y);
+  ctx.font = `700 ${T.label}px sans-serif`;
+  ctx.fillText('MONATSSTATISTIK', W / 2, y);
 
-  y += istStory ? 84 : 66;
+  y += istStory ? 62 : 48;
   ctx.fillStyle = theme.text;
-  ctx.font = `900 ${istStory ? 76 : 62}px sans-serif`;
-  ctx.fillText(d.titel, pad, y);
+  ctx.font = `900 ${T.titel}px sans-serif`;
+  ctx.fillText(d.titel, W / 2, y);
+  y += istStory ? 54 : 42;
 
-  // 2. Jahresziel (kumulativ bis inkl. diesem Monat)
+  // 2. Jahresziel (kumulativ bis Ende des Monats)
   if (d.jahresZiel > 0) {
-    y += istStory ? 34 : 22;
-    const zH = istStory ? 124 : 102;
-    zeichneKarte(ctx, pad, y, innerW, zH, theme.card, theme.line, 20);
-
+    const zH = istStory ? 128 : 104;
+    zeichneBox(ctx, pad, y, innerW, zH, theme.card, theme.line, 22);
     const stand = d.kumuliertBisMonat;
     const pct = Math.round((stand / d.jahresZiel) * 100);
+
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
     ctx.fillStyle = theme.muted;
-    ctx.font = `700 ${istStory ? 21 : 19}px monospace`;
-    ctx.fillText(`JAHRESZIEL ${d.jahr} BIS ENDE ${d.monatName.toUpperCase()}`, pad + 26, y + (istStory ? 40 : 34));
+    ctx.font = `700 ${T.label}px sans-serif`;
+    ctx.fillText(`Jahresziel ${d.jahr} (bis ${d.monatName})`, pad + 30, y + zH * 0.34);
 
-    const zVal = `${zahl(stand)} / ${zahl(d.jahresZiel)} (${pct} %)`;
+    ctx.textAlign = 'right';
     ctx.fillStyle = theme.accent;
-    ctx.font = `800 ${istStory ? 26 : 22}px monospace`;
-    ctx.fillText(zVal, W - pad - 26 - ctx.measureText(zVal).width, y + (istStory ? 42 : 35));
+    ctx.font = `800 ${T.text}px sans-serif`;
+    ctx.fillText(`${zahl(stand)} / ${zahl(d.jahresZiel)} (${pct} %)`, W - pad - 30, y + zH * 0.34);
 
-    const barX = pad + 26;
-    const barY = y + (istStory ? 74 : 60);
-    const barW = innerW - 52;
+    const barX = pad + 30;
+    const barW = innerW - 60;
     const barH = 18;
+    const barY = y + zH * 0.68 - barH / 2;
     ctx.fillStyle = theme.barTrack;
     rundeEcken(ctx, barX, barY, barW, barH, 9);
     ctx.fill();
@@ -340,334 +373,327 @@ function zeichneMonatsBlatt(ctx, W, H, d, theme, istStory) {
       rundeEcken(ctx, barX, barY, Math.max(18, Math.round((Math.min(100, pct) / 100) * barW)), barH, 9);
       ctx.fill();
     }
-    y += zH;
+    y += zH + gap;
   }
 
-  // 3. Kernzahlen (2x2 übersichtliche Kacheln)
-  y += gap;
+  // 3. 2x2 Kernzahlen – Überschrift OBEN, Zahl DARUNTER, alles zentriert
   const kW = Math.floor((innerW - gap) / 2);
-  const kH = istStory ? 162 : 122;
-  const kacheln = [
-    { val: zahl(d.beendetAnzahl), lbl: d.beendetAnzahl === 1 ? 'Buch beendet' : 'Bücher beendet', akzent: true },
-    { val: zahl(d.seiten), lbl: 'Seiten gelesen' },
-    { val: `${dez(d.hoerStd)} Std.`, lbl: `${zahl(d.hoerMin)} Min. Hörbuch` },
-    { val: d.schnitt ? `${dez(d.schnitt)} ★` : '–', lbl: `${zahl(d.autoren)} ${d.autoren === 1 ? 'Autor' : 'Autoren'}` },
-  ];
-
-  kacheln.forEach((k, i) => {
-    const col = i % 2;
-    const row = Math.floor(i / 2);
-    const kx = pad + col * (kW + gap);
-    const ky = y + row * (kH + gap);
-    zeichneKarte(ctx, kx, ky, kW, kH, theme.card, k.akzent ? theme.accent : theme.line, 20);
-
-    ctx.fillStyle = k.akzent ? theme.accent : theme.text;
-    ctx.font = `900 ${istStory ? 54 : 42}px monospace`;
-    ctx.fillText(k.val, kx + 28, ky + (istStory ? 80 : 62));
-
-    ctx.fillStyle = theme.muted;
-    ctx.font = `400 ${istStory ? 23 : 20}px monospace`;
-    ctx.fillText(k.lbl, kx + 28, ky + (istStory ? 128 : 98));
-  });
-  y += 2 * kH + gap;
-
-  // 4. Nach Format (sauber umgebrochen, nichts abgeschnitten)
-  y += gap;
-  const fmtInfo = bereiteTextAuf(
-    ctx,
-    d.formatZeile || (d.angefangenAnzahl ? `${d.angefangenAnzahl} Titel aktuell am Lesen / Hören` : 'Keine beendeten Titel in diesem Monat'),
-    innerW - 56,
-    '700',
-    istStory ? 27 : 23,
-    18,
-    'sans-serif',
-    2
+  const kH = istStory ? 190 : 146;
+  zeichneKpiKachel(ctx, pad, y, kW, kH, 'Bücher beendet', zahl(d.beendetAnzahl), '', theme, T, true);
+  zeichneKpiKachel(ctx, pad + kW + gap, y, kW, kH, 'Seiten gelesen', zahl(d.seiten), '', theme, T);
+  zeichneKpiKachel(
+    ctx, pad, y + kH + gap, kW, kH,
+    'Hörbuch gehört',
+    `${dez(d.hoerStd)} Std.`,
+    `${zahl(d.hoerMin)} Minuten`,
+    theme, T
   );
-  const fmtH = (istStory ? 66 : 54) + fmtInfo.zeilen.length * (fmtInfo.size + 10);
-  zeichneKarte(ctx, pad, y, innerW, fmtH, theme.card, theme.line, 20);
-  ctx.fillStyle = theme.accent;
-  ctx.font = '700 20px monospace';
-  ctx.fillText('NACH FORMAT', pad + 28, y + (istStory ? 38 : 32));
+  zeichneKpiKachel(
+    ctx, pad + kW + gap, y + kH + gap, kW, kH,
+    'Ø Bewertung',
+    d.schnitt ? `${dez(d.schnitt)} ★` : '–',
+    `${zahl(d.autoren)} ${d.autoren === 1 ? 'Autor' : 'Autoren'}`,
+    theme, T
+  );
+  y += 2 * kH + gap * 2;
+
+  // 4. Nach Format + Meistgelesene(r) Autor/Autoren (zentriert, volle Breite, nichts abgeschnitten)
+  const fmtText = d.formatZeile || (d.angefangenAnzahl ? `${d.angefangenAnzahl} Titel aktuell am Lesen / Hören` : 'Noch keine beendeten Titel');
+  const fmtInfo = bereiteTextAuf(ctx, fmtText, innerW - 64, '700', T.text, 20, 'sans-serif', 2);
+  const fmtH = (istStory ? 96 : 78) + (fmtInfo.zeilen.length - 1) * (fmtInfo.size + 10);
+  zeichneBox(ctx, pad, y, innerW, fmtH, theme.card, theme.line, 22);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = theme.muted;
+  ctx.font = `700 ${T.label}px sans-serif`;
+  ctx.fillText('Nach Format', W / 2, y + (istStory ? 34 : 28));
   ctx.fillStyle = theme.text;
   ctx.font = fmtInfo.font;
-  fmtInfo.zeilen.forEach((z, idx) => {
-    ctx.fillText(z, pad + 28, y + (istStory ? 78 : 66) + idx * (fmtInfo.size + 10));
-  });
-  y += fmtH;
+  zeichneZeilenMittig(ctx, fmtInfo.zeilen, W / 2, y + (istStory ? 34 : 28) + (fmtH - (istStory ? 34 : 28)) / 2, fmtInfo.size + 10, 'center');
+  y += fmtH + gap;
 
-  // 5. Meistgelesener Autor (volle Breite, kompletter Name ohne Abschneiden!)
   if (d.topAutor) {
-    y += gap;
-    const autorLabel = `${d.topAutor[0]} (${d.topAutor[1]} ${d.topAutor[1] === 1 ? 'Titel' : 'Titel'})`;
-    const autInfo = bereiteTextAuf(ctx, autorLabel, innerW - 56, '700', istStory ? 30 : 25, 19, 'sans-serif', 2);
-    const autH = (istStory ? 66 : 54) + autInfo.zeilen.length * (autInfo.size + 10);
-    zeichneKarte(ctx, pad, y, innerW, autH, theme.card, theme.line, 20);
-    ctx.fillStyle = theme.accent;
-    ctx.font = '700 20px monospace';
-    ctx.fillText('MEISTGELESENER AUTOR', pad + 28, y + (istStory ? 38 : 32));
+    const autText = `${d.topAutor[0]} · ${d.topAutor[1]} ${d.topAutor[1] === 1 ? 'Titel' : 'Titel'}`;
+    const autInfo = bereiteTextAuf(ctx, autText, innerW - 64, '700', T.text, 20, 'sans-serif', 2);
+    const autH = (istStory ? 96 : 78) + (autInfo.zeilen.length - 1) * (autInfo.size + 10);
+    zeichneBox(ctx, pad, y, innerW, autH, theme.card, theme.line, 22);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = theme.muted;
+    ctx.font = `700 ${T.label}px sans-serif`;
+    ctx.fillText('Meistgelesen (Autor / Autoren)', W / 2, y + (istStory ? 34 : 28));
     ctx.fillStyle = theme.text;
     ctx.font = autInfo.font;
-    autInfo.zeilen.forEach((z, idx) => {
-      ctx.fillText(z, pad + 28, y + (istStory ? 78 : 66) + idx * (autInfo.size + 10));
-    });
-    y += autH;
+    zeichneZeilenMittig(ctx, autInfo.zeilen, W / 2, y + (istStory ? 34 : 28) + (autH - (istStory ? 34 : 28)) / 2, autInfo.size + 10, 'center');
+    y += autH + gap;
   }
 
-  // 6. Genres im Monat (saubere Liste mit Prozenten, volle Breite)
-  if (d.genresMitPct.length > 0) {
-    y += gap;
-    const maxG = istStory ? 5 : 3;
-    const gListe = d.genresMitPct.slice(0, maxG);
-    const gStep = istStory ? 44 : 36;
-    const gH = (istStory ? 66 : 54) + gListe.length * gStep;
-    zeichneKarte(ctx, pad, y, innerW, gH, theme.card, theme.line, 20);
-    ctx.fillStyle = theme.accent;
-    ctx.font = '700 20px monospace';
-    ctx.fillText('GENRES IM MONAT', pad + 28, y + (istStory ? 38 : 32));
+  // 5. Nebeneinander: Links = Genres im Monat, Rechts = Bewertungen (50/50!)
+  const fussY = H - 54;
+  const splitH = Math.max(220, Math.min(istStory ? 390 : 280, fussY - y - 24));
+  const halfW = Math.floor((innerW - gap) / 2);
 
-    let gy = y + (istStory ? 80 : 68);
-    gListe.forEach(g => {
-      const rechts = `${g.anzahl}×  (${g.pct} %)`;
-      ctx.font = `700 ${istStory ? 23 : 20}px monospace`;
-      const rw = ctx.measureText(rechts).width;
-      const gInfo = bereiteTextAuf(ctx, g.name, innerW - 84 - rw, '600', istStory ? 25 : 21, 17, 'sans-serif', 1);
+  // Links: Genres im Monat
+  zeichneBox(ctx, pad, y, halfW, splitH, theme.card, theme.line, 22);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = theme.muted;
+  ctx.font = `700 ${T.label}px sans-serif`;
+  ctx.fillText('Genres im Monat', pad + 26, y + 38);
+
+  const gListe = d.genresMitPct.slice(0, istStory ? 5 : 4);
+  if (gListe.length > 0) {
+    const gAreaTop = y + 70;
+    const gAreaH = splitH - 86;
+    const gRowH = gAreaH / gListe.length;
+    gListe.forEach((g, idx) => {
+      const cy = gAreaTop + gRowH * (idx + 0.5);
+      const pctTxt = `${g.pct} %`;
+      ctx.font = `700 ${T.text - 2}px sans-serif`;
+      const pw = ctx.measureText(pctTxt).width;
+      const gInfo = bereiteTextAuf(ctx, g.name, halfW - 68 - pw, '600', T.text - 2, 18, 'sans-serif', 2);
       ctx.fillStyle = theme.text;
       ctx.font = gInfo.font;
-      ctx.fillText(gInfo.zeilen[0], pad + 28, gy);
-      ctx.fillStyle = theme.muted;
-      ctx.font = `700 ${istStory ? 23 : 20}px monospace`;
-      ctx.fillText(rechts, W - pad - 28 - rw, gy);
-      gy += gStep;
-    });
-    y += gH;
-  }
+      zeichneZeilenMittig(ctx, gInfo.zeilen, pad + 26, cy, gInfo.size + 4, 'left');
 
-  // 7. Sterne-Verteilung (wenn Platz & Bewertungen vorhanden)
-  const fussY = H - 48;
-  if (d.hatBewertungen && y + 200 < fussY) {
-    y += gap;
-    const verfuegbar = fussY - y - 34;
-    const sStep = Math.min(istStory ? 44 : 34, Math.floor((verfuegbar - 56) / 5));
-    const sH = Math.min(verfuegbar, 56 + 5 * sStep);
-    if (sStep >= 24) {
-      zeichneKarte(ctx, pad, y, innerW, sH, theme.card, theme.line, 20);
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
       ctx.fillStyle = theme.accent;
-      ctx.font = '700 20px monospace';
-      ctx.fillText('BEWERTUNGEN', pad + 28, y + 36);
-
-      let sy = y + 74;
-      d.sterneVerteilung.forEach(st => {
-        const sterneTxt = '★'.repeat(st.sterne) + '☆'.repeat(5 - st.sterne);
-        ctx.fillStyle = st.anzahl > 0 ? theme.accent : theme.muted;
-        ctx.font = `700 ${istStory ? 24 : 20}px sans-serif`;
-        ctx.fillText(sterneTxt, pad + 28, sy);
-
-        const barX = pad + 190;
-        const barW = innerW - 310;
-        ctx.fillStyle = theme.barTrack;
-        rundeEcken(ctx, barX, sy - 13, barW, 12, 6);
-        ctx.fill();
-        if (st.pct > 0) {
-          ctx.fillStyle = theme.accent;
-          rundeEcken(ctx, barX, sy - 13, Math.max(12, Math.round((st.pct / 100) * barW)), 12, 6);
-          ctx.fill();
-        }
-
-        const pTxt = `${st.pct} %`;
-        ctx.fillStyle = theme.text;
-        ctx.font = `700 ${istStory ? 22 : 19}px monospace`;
-        ctx.fillText(pTxt, W - pad - 28 - ctx.measureText(pTxt).width, sy);
-        sy += sStep;
-      });
-    }
+      ctx.font = `700 ${T.text - 2}px sans-serif`;
+      ctx.fillText(pctTxt, pad + halfW - 26, cy);
+    });
+  } else {
+    ctx.fillStyle = theme.muted;
+    ctx.font = `500 ${T.text - 2}px sans-serif`;
+    ctx.fillText('–', pad + 26, y + splitH / 2);
   }
+
+  // Rechts: Bewertungen (5★ bis 1★)
+  const rx = pad + halfW + gap;
+  zeichneBox(ctx, rx, y, halfW, splitH, theme.card, theme.line, 22);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = theme.muted;
+  ctx.font = `700 ${T.label}px sans-serif`;
+  ctx.fillText('Bewertungen', rx + 26, y + 38);
+
+  const sAreaTop = y + 70;
+  const sAreaH = splitH - 86;
+  const sRowH = sAreaH / 5;
+  d.sterneVerteilung.forEach((st, idx) => {
+    const cy = sAreaTop + sRowH * (idx + 0.5);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = st.anzahl > 0 ? theme.accent : theme.muted;
+    ctx.font = `700 ${T.klein}px sans-serif`;
+    ctx.fillText('★'.repeat(st.sterne), rx + 26, cy);
+
+    const bX = rx + 148;
+    const bW = halfW - 244;
+    const bH = 12;
+    ctx.fillStyle = theme.barTrack;
+    rundeEcken(ctx, bX, cy - bH / 2, bW, bH, 6);
+    ctx.fill();
+    if (st.pct > 0) {
+      ctx.fillStyle = theme.accent;
+      rundeEcken(ctx, bX, cy - bH / 2, Math.max(12, Math.round((st.pct / 100) * bW)), bH, 6);
+      ctx.fill();
+    }
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = theme.text;
+    ctx.font = `700 ${T.klein}px sans-serif`;
+    ctx.fillText(`${st.pct} %`, rx + halfW - 26, cy);
+  });
 }
 
-// ---------- Jahres-Statistikblatt (das 13. Bild: umfangreich, aber klar & ohne Abschneiden) ----------
+// ---------- Jahresblatt (das 13. Bild: klar, zentriert, einheitliche Schriftgrößen) ----------
 
 function zeichneJahresBlatt(ctx, W, H, d, theme, istStory) {
-  const pad = 64;
+  const T = typo(istStory);
+  const pad = 60;
   const innerW = W - pad * 2;
   const gap = istStory ? 22 : 14;
-  let y = istStory ? 100 : 68;
+  let y = istStory ? 80 : 54;
 
-  // 1. Kopfzeile
+  // 1. Kopfzeile zentriert
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
   ctx.fillStyle = theme.accent;
-  ctx.font = '700 24px monospace';
-  ctx.fillText('LESELOG · JAHRESSTATISTIK', pad, y);
+  ctx.font = `700 ${T.label}px sans-serif`;
+  ctx.fillText('JAHRESSTATISTIK', W / 2, y);
 
-  y += istStory ? 80 : 60;
+  y += istStory ? 60 : 44;
   ctx.fillStyle = theme.text;
-  ctx.font = `900 ${istStory ? 76 : 58}px sans-serif`;
-  ctx.fillText(d.titel, pad, y);
+  ctx.font = `900 ${T.titel}px sans-serif`;
+  const kopfTitel = d.jahresZiel > 0
+    ? `${d.titel}  ·  ${zahl(d.beendetAnzahl)} / ${zahl(d.jahresZiel)}`
+    : d.titel;
+  ctx.fillText(kopfTitel, W / 2, y);
+  y += istStory ? 50 : 38;
 
-  // Jahresziel rechts neben dem Jahr (spart Platz im 4:5-Format und wirkt sehr edel)
-  if (d.jahresZiel > 0) {
-    const pct = Math.round((d.beendetAnzahl / d.jahresZiel) * 100);
-    const zTxt = `Ziel: ${zahl(d.beendetAnzahl)} / ${zahl(d.jahresZiel)} (${pct} %)`;
-    ctx.font = `800 ${istStory ? 26 : 22}px monospace`;
-    const zw = ctx.measureText(zTxt).width + 36;
-    const zh = 48;
-    zeichneKarte(ctx, W - pad - zw, y - 46, zw, zh, theme.card, theme.accent, 24);
-    ctx.fillStyle = theme.accent;
-    ctx.fillText(zTxt, W - pad - zw + 18, y - 14);
-  }
-
-  // 2. 4 Kernzahlen (2x2)
-  y += istStory ? 34 : 20;
+  // 2. 2x2 Kernzahlen – Überschrift OBEN, Zahl DARUNTER, alles sauber zentriert
   const kW = Math.floor((innerW - gap) / 2);
-  const kH = istStory ? 148 : 108;
-  const kacheln = [
-    { val: zahl(d.beendetAnzahl), lbl: d.beendetAnzahl === 1 ? 'Buch beendet' : 'Bücher beendet', akzent: true },
-    { val: zahl(d.seiten), lbl: 'Seiten gelesen' },
-    { val: `${dez(d.hoerStd)} Std.`, lbl: `${zahl(d.hoerMin)} Min. Hörbuch` },
-    {
-      val: d.schnitt ? `${dez(d.schnitt)} ★` : zahl(d.autoren),
-      lbl: d.schnitt ? `${zahl(d.autoren)} Autoren` : 'Eindeutige Autoren',
-    },
-  ];
-  kacheln.forEach((k, i) => {
-    const col = i % 2;
-    const row = Math.floor(i / 2);
-    const kx = pad + col * (kW + gap);
-    const ky = y + row * (kH + gap);
-    zeichneKarte(ctx, kx, ky, kW, kH, theme.card, k.akzent ? theme.accent : theme.line, 18);
+  const kH = istStory ? 174 : 124;
+  zeichneKpiKachel(ctx, pad, y, kW, kH, 'Bücher beendet', zahl(d.beendetAnzahl), '', theme, T, true);
+  zeichneKpiKachel(ctx, pad + kW + gap, y, kW, kH, 'Seiten gelesen', zahl(d.seiten), '', theme, T);
+  zeichneKpiKachel(
+    ctx, pad, y + kH + gap, kW, kH,
+    'Hörbuch gehört',
+    `${dez(d.hoerStd)} Std.`,
+    `${zahl(d.hoerMin)} Minuten`,
+    theme, T
+  );
+  zeichneKpiKachel(
+    ctx, pad + kW + gap, y + kH + gap, kW, kH,
+    'Ø Bewertung',
+    d.schnitt ? `${dez(d.schnitt)} ★` : '–',
+    `${zahl(d.autoren)} ${d.autoren === 1 ? 'Autor' : 'Autoren'}`,
+    theme, T
+  );
+  y += 2 * kH + gap * 2;
 
-    ctx.fillStyle = k.akzent ? theme.accent : theme.text;
-    ctx.font = `900 ${istStory ? 50 : 38}px monospace`;
-    ctx.fillText(k.val, kx + 24, ky + (istStory ? 74 : 54));
-
-    ctx.fillStyle = theme.muted;
-    ctx.font = `400 ${istStory ? 22 : 18}px monospace`;
-    ctx.fillText(k.lbl, kx + 24, ky + (istStory ? 116 : 86));
-  });
-  y += 2 * kH + gap;
-
-  // 3. Nach Format + Meistgelesener Autor (volle Breite, nichts abgeschnitten!)
-  y += gap;
+  // 3. Nach Format & Meistgelesen – zentriert in einer sauberen Box
   const fmtText = d.formatZeile || 'Keine beendeten Titel';
-  const fmtInfo = bereiteTextAuf(ctx, fmtText, innerW - 52, '700', istStory ? 25 : 21, 17, 'sans-serif', 2);
   const autText = d.topAutor ? `Meistgelesen: ${d.topAutor[0]} (${d.topAutor[1]} Titel)` : '';
-  const autInfo = autText ? bereiteTextAuf(ctx, autText, innerW - 52, '600', istStory ? 23 : 19, 16, 'sans-serif', 2) : null;
-  const infoH = (istStory ? 48 : 38)
-    + fmtInfo.zeilen.length * (fmtInfo.size + 8)
-    + (autInfo ? 12 + autInfo.zeilen.length * (autInfo.size + 8) : 0);
+  const fmtInfo = bereiteTextAuf(ctx, fmtText, innerW - 64, '700', T.text, 19, 'sans-serif', 2);
+  const autInfo = autText ? bereiteTextAuf(ctx, autText, innerW - 64, '500', T.text - 2, 18, 'sans-serif', 2) : null;
+  const zH = fmtInfo.size + 8;
+  const aH = autInfo ? autInfo.size + 8 : 0;
+  const infoH = (istStory ? 44 : 32) + fmtInfo.zeilen.length * zH + (autInfo ? 14 + autInfo.zeilen.length * aH : 0);
 
-  zeichneKarte(ctx, pad, y, innerW, infoH, theme.card, theme.line, 18);
-  let iy = y + (istStory ? 42 : 34);
+  zeichneBox(ctx, pad, y, innerW, infoH, theme.card, theme.line, 22);
+  const gesTextH = fmtInfo.zeilen.length * zH + (autInfo ? 14 + autInfo.zeilen.length * aH : 0);
+  let ty = y + (infoH - gesTextH) / 2 + zH / 2;
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
   ctx.fillStyle = theme.text;
   ctx.font = fmtInfo.font;
   fmtInfo.zeilen.forEach(z => {
-    ctx.fillText(z, pad + 26, iy);
-    iy += fmtInfo.size + 8;
+    ctx.fillText(z, W / 2, ty);
+    ty += zH;
   });
   if (autInfo) {
-    iy += 6;
+    ty += 14 - zH / 2 + aH / 2;
     ctx.fillStyle = theme.muted;
     ctx.font = autInfo.font;
     autInfo.zeilen.forEach(z => {
-      ctx.fillText(z, pad + 26, iy);
-      iy += autInfo.size + 8;
+      ctx.fillText(z, W / 2, ty);
+      ty += aH;
     });
   }
-  y += infoH;
+  y += infoH + gap;
 
-  // 4. Rekorde (volle Breite pro Zeile, nur vorhandene Formate – kein Titel wird abgeschnitten!)
+  // 4. Rekorde (volle Breite, einheitliche Schriftgröße, EXAKT vertikal mittig zwischen den Trennlinien!)
   const rekordZeilen = [];
   if (d.rekorde.buch) {
-    rekordZeilen.push(['Längstes Buch', `${d.rekorde.buch.lang.titel} (${zahl(d.rekorde.buch.lang.seiten)} S.)`]);
-    if (!d.rekorde.buch.einzel) rekordZeilen.push(['Kürzestes Buch', `${d.rekorde.buch.kurz.titel} (${zahl(d.rekorde.buch.kurz.seiten)} S.)`]);
+    rekordZeilen.push(['Längstes Buch', `${d.rekorde.buch.lang.titel} · ${zahl(d.rekorde.buch.lang.seiten)} S.`]);
+    if (!d.rekorde.buch.einzel) rekordZeilen.push(['Kürzestes Buch', `${d.rekorde.buch.kurz.titel} · ${zahl(d.rekorde.buch.kurz.seiten)} S.`]);
   }
   if (d.rekorde.manga) {
-    rekordZeilen.push(['Längster Manga', `${d.rekorde.manga.lang.titel} (${zahl(d.rekorde.manga.lang.seiten)} S.)`]);
-    if (!d.rekorde.manga.einzel) rekordZeilen.push(['Kürzester Manga', `${d.rekorde.manga.kurz.titel} (${zahl(d.rekorde.manga.kurz.seiten)} S.)`]);
+    rekordZeilen.push(['Längster Manga', `${d.rekorde.manga.lang.titel} · ${zahl(d.rekorde.manga.lang.seiten)} S.`]);
+    if (!d.rekorde.manga.einzel) rekordZeilen.push(['Kürzester Manga', `${d.rekorde.manga.kurz.titel} · ${zahl(d.rekorde.manga.kurz.seiten)} S.`]);
   }
   if (d.rekorde.comic) {
-    rekordZeilen.push(['Längster Comic', `${d.rekorde.comic.lang.titel} (${zahl(d.rekorde.comic.lang.seiten)} S.)`]);
-    if (!d.rekorde.comic.einzel) rekordZeilen.push(['Kürzester Comic', `${d.rekorde.comic.kurz.titel} (${zahl(d.rekorde.comic.kurz.seiten)} S.)`]);
+    rekordZeilen.push(['Längster Comic', `${d.rekorde.comic.lang.titel} · ${zahl(d.rekorde.comic.lang.seiten)} S.`]);
+    if (!d.rekorde.comic.einzel) rekordZeilen.push(['Kürzester Comic', `${d.rekorde.comic.kurz.titel} · ${zahl(d.rekorde.comic.kurz.seiten)} S.`]);
   }
   if (d.rekorde.hoerbuch) {
-    rekordZeilen.push(['Längstes Hörbuch', `${d.rekorde.hoerbuch.lang.titel} (${minZuHm(d.rekorde.hoerbuch.lang.dauerMinuten)} Std.)`]);
-    if (!d.rekorde.hoerbuch.einzel) rekordZeilen.push(['Kürzestes Hörbuch', `${d.rekorde.hoerbuch.kurz.titel} (${minZuHm(d.rekorde.hoerbuch.kurz.dauerMinuten)} Std.)`]);
+    rekordZeilen.push(['Längstes Hörbuch', `${d.rekorde.hoerbuch.lang.titel} · ${minZuHm(d.rekorde.hoerbuch.lang.dauerMinuten)} Std.`]);
+    if (!d.rekorde.hoerbuch.einzel) rekordZeilen.push(['Kürzestes Hörbuch', `${d.rekorde.hoerbuch.kurz.titel} · ${minZuHm(d.rekorde.hoerbuch.kurz.dauerMinuten)} Std.`]);
   }
 
   if (rekordZeilen.length > 0) {
-    y += gap;
     const labelW = istStory ? 260 : 230;
-    const valMaxW = innerW - 52 - labelW;
-    const aufbereitet = rekordZeilen.map(([lbl, val]) => ({
-      lbl,
-      info: bereiteTextAuf(ctx, val, valMaxW, '600', istStory ? 24 : 20, 16, 'sans-serif', 2),
-    }));
-    let recH = istStory ? 62 : 50;
-    aufbereitet.forEach(r => {
-      recH += r.info.zeilen.length * (r.info.size + 6) + (istStory ? 18 : 11);
+    const valMaxW = innerW - 60 - labelW;
+    const zeilenDaten = rekordZeilen.map(([lbl, val]) => {
+      const info = bereiteTextAuf(ctx, val, valMaxW, '600', T.text - 2, 18, 'sans-serif', 2);
+      const rowH = Math.max(istStory ? 66 : 48, info.zeilen.length * (info.size + 6) + (istStory ? 26 : 16));
+      return { lbl, info, rowH };
     });
+    const kopfH = istStory ? 64 : 50;
+    const recH = kopfH + zeilenDaten.reduce((s, r) => s + r.rowH, 0) + 12;
 
-    zeichneKarte(ctx, pad, y, innerW, recH, theme.card, theme.line, 18);
-    ctx.fillStyle = theme.accent;
-    ctx.font = '700 20px monospace';
-    ctx.fillText('REKORDE', pad + 26, y + (istStory ? 38 : 30));
+    zeichneBox(ctx, pad, y, innerW, recH, theme.card, theme.line, 22);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = theme.muted;
+    ctx.font = `700 ${T.label}px sans-serif`;
+    ctx.fillText('Rekorde', pad + 30, y + kopfH / 2 + 4);
 
-    let ry = y + (istStory ? 78 : 62);
-    aufbereitet.forEach((r, idx) => {
-      if (idx > 0) {
-        zeichneTrennlinie(ctx, pad + 26, W - pad - 26, ry - (istStory ? 24 : 18), theme.line);
-      }
+    let rowTop = y + kopfH;
+    zeilenDaten.forEach((r, idx) => {
+      // Trennlinie exakt oben an der Zeile – Text exakt mittig in der Zeile!
+      ctx.strokeStyle = theme.line;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(pad + 30, rowTop);
+      ctx.lineTo(W - pad - 30, rowTop);
+      ctx.stroke();
+
+      const midY = rowTop + r.rowH / 2;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
       ctx.fillStyle = theme.muted;
-      ctx.font = `700 ${istStory ? 20 : 17}px monospace`;
-      ctx.fillText(r.lbl, pad + 26, ry);
+      ctx.font = `700 ${T.klein}px sans-serif`;
+      ctx.fillText(r.lbl, pad + 30, midY);
 
       ctx.fillStyle = theme.text;
       ctx.font = r.info.font;
-      r.info.zeilen.forEach((z, zi) => {
-        ctx.fillText(z, pad + 26 + labelW, ry + zi * (r.info.size + 6));
-      });
-      ry += r.info.zeilen.length * (r.info.size + 6) + (istStory ? 18 : 11);
+      zeichneZeilenMittig(ctx, r.info.zeilen, pad + 30 + labelW, midY, r.info.size + 6, 'left');
+
+      rowTop += r.rowH;
     });
-    y += recH;
+    y += recH + gap;
   }
 
-  // 5. Monatsverlauf (12 Balken unten im Jahresbild)
-  const fussY = H - 48;
-  const chartBoxY = y + gap;
-  const chartBoxH = fussY - chartBoxY - 34;
-  if (chartBoxH >= 140) {
-    zeichneKarte(ctx, pad, chartBoxY, innerW, chartBoxH, theme.card, theme.line, 18);
-    ctx.fillStyle = theme.accent;
-    ctx.font = '700 20px monospace';
-    const subM = d.besterMonatIdx >= 0
-      ? `MONATSVERLAUF · STÄRKSTER MONAT: ${MONAT_LANG[d.besterMonatIdx].toUpperCase()} (${d.besterMonatAnzahl})`
-      : 'MONATSVERLAUF';
-    ctx.fillText(subM, pad + 26, chartBoxY + 36);
+  // 5. Monatsverlauf – einheitliche Überschrift, gut lesbare Zahlen & Monatsnamen
+  const fussY = H - 50;
+  const chartH = fussY - y - 22;
+  if (chartH >= 165) {
+    zeichneBox(ctx, pad, y, innerW, chartH, theme.card, theme.line, 22);
 
-    const barAreaTop = chartBoxY + 72;
-    const barAreaBottom = chartBoxY + chartBoxH - 42;
-    const maxBarH = Math.max(36, barAreaBottom - barAreaTop);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = theme.muted;
+    ctx.font = `700 ${T.label}px sans-serif`;
+    ctx.fillText('Monatsverlauf', pad + 30, y + 36);
+
+    if (d.besterMonatIdx >= 0) {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = theme.accent;
+      ctx.font = `700 ${T.label}px sans-serif`;
+      ctx.fillText(`Stärkster Monat: ${MONAT_LANG[d.besterMonatIdx]} (${d.besterMonatAnzahl})`, W - pad - 30, y + 36);
+    }
+
+    const areaTop = y + 84;
+    const areaBottom = y + chartH - 46;
+    const maxBarH = Math.max(40, areaBottom - areaTop);
     const maxVal = Math.max(1, ...d.proMonat);
     const bGap = 12;
-    const bW = Math.floor((innerW - 52 - bGap * 11) / 12);
+    const bW = Math.floor((innerW - 60 - bGap * 11) / 12);
 
     d.proMonat.forEach((val, i) => {
-      const bx = pad + 26 + i * (bW + bGap);
-      const bh = val > 0 ? Math.max(16, Math.round((val / maxVal) * maxBarH)) : 6;
-      const by = barAreaBottom - bh;
+      const bx = pad + 30 + i * (bW + bGap);
+      const bh = val > 0 ? Math.max(18, Math.round((val / maxVal) * maxBarH)) : 6;
+      const by = areaBottom - bh;
 
       ctx.fillStyle = val > 0 ? theme.accent : theme.barTrack;
-      rundeEcken(ctx, bx, by, bW, bh, 6);
+      rundeEcken(ctx, bx, by, bW, bh, 7);
       ctx.fill();
 
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       if (val > 0) {
         ctx.fillStyle = theme.text;
-        ctx.font = '700 18px monospace';
-        const vTxt = String(val);
-        ctx.fillText(vTxt, bx + (bW - ctx.measureText(vTxt).width) / 2, by - 8);
+        ctx.font = `700 ${T.klein}px sans-serif`;
+        ctx.fillText(String(val), bx + bW / 2, by - 16);
       }
 
       ctx.fillStyle = theme.muted;
-      ctx.font = '700 17px monospace';
-      const ml = MONAT_KURZ[i];
-      ctx.fillText(ml, bx + (bW - ctx.measureText(ml).width) / 2, barAreaBottom + 24);
+      ctx.font = `600 ${T.klein - 1}px sans-serif`;
+      ctx.fillText(MONAT_KURZ[i], bx + bW / 2, areaBottom + 24);
     });
   }
 }
@@ -681,15 +707,9 @@ function zeichneStatistikCanvas(canvas, d, format) {
   const ctx = canvas.getContext('2d');
   const theme = leseThemeFarben();
 
-  // Hintergrund + Theme-Akzentstreifen oben
+  // Ruhiger, sauberer Hintergrund – kein dicker Balken oben
   ctx.fillStyle = theme.bg;
   ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = theme.accent;
-  ctx.fillRect(0, 0, W, theme.modus === 'special' ? 14 : 10);
-  if (theme.modus === 'special') {
-    ctx.fillStyle = theme.accent2;
-    ctx.fillRect(0, 14, W, 5);
-  }
 
   if (d.istMonat) {
     zeichneMonatsBlatt(ctx, W, H, d, theme, istStory);
@@ -697,20 +717,19 @@ function zeichneStatistikCanvas(canvas, d, format) {
     zeichneJahresBlatt(ctx, W, H, d, theme, istStory);
   }
 
-  // Fußzeile
-  const pad = 64;
-  const fussY = H - 36;
-  ctx.fillStyle = theme.text;
-  ctx.font = '800 28px sans-serif';
-  ctx.fillText('leselog', pad, fussY);
-  const bw = ctx.measureText('leselog').width;
-  ctx.fillStyle = theme.accent;
-  ctx.fillText('*', pad + bw + 2, fussY - 3);
-
-  const rechts = d.istMonat ? `${d.monatName} ${d.jahr}` : (d.jahr === 'alle' ? 'Alle Jahre' : `Jahresübersicht ${d.jahr}`);
+  // Dezente Fußzeile
+  const pad = 60;
+  const fussY = H - 28;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
   ctx.fillStyle = theme.muted;
-  ctx.font = '400 21px monospace';
-  ctx.fillText(rechts, W - pad - ctx.measureText(rechts).width, fussY);
+  ctx.font = '700 22px sans-serif';
+  ctx.fillText('Leselog', pad, fussY);
+
+  ctx.textAlign = 'right';
+  const rechts = d.istMonat ? `${d.monatName} ${d.jahr}` : (d.jahr === 'alle' ? 'Alle Jahre' : `Jahresübersicht ${d.jahr}`);
+  ctx.font = '500 20px sans-serif';
+  ctx.fillText(rechts, W - pad, fussY);
 }
 
 // ---------- Statistik-Bild-Viewer öffnen (12 Monate + 1 Jahresbild) ----------
