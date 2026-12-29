@@ -1,6 +1,7 @@
-// Leselog – Jahresstatistik (passend zum Tabellenblatt „Zusammenfassung“ + Jahresziel & Monats-Details).
+// Leselog – Jahres- & Monatsstatistik (passend zum Tabellenblatt „Zusammenfassung“ + Jahresziel & Monats-Details).
 
-import { holeFortschritt, berechneGehoerteMinuten, berechneGeleseneSeiten } from './fortschritt.js';
+import { normalisiereCoverUrl } from './api.js';
+import { holeFortschritt, berechneGehoerteMinuten, berechneGeleseneSeiten, minZuHm } from './fortschritt.js';
 
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const zahl = n => Number(n || 0).toLocaleString('de-DE');
@@ -14,10 +15,38 @@ const kurzZahl = n => {
 
 const FORMATE = ['Buch Analog', 'Buch Digital', 'Hörbuch', 'Comic', 'Manga'];
 const MONATE = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+const MONAT_KURZ = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+const MONAT_LANG = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+function monatVonBuch(b, lokalFortschritt) {
+  if (b.status === 'Beendet') {
+    const d = b.enddatum || b.startdatum || '';
+    const m = d ? Number(d.slice(5, 7)) : 0;
+    return (m >= 1 && m <= 12) ? m : 0;
+  }
+  const f = holeFortschritt(b, lokalFortschritt);
+  const d = (f?.log?.length ? f.log[f.log.length - 1]?.d : '') || b.startdatum || '';
+  const m = d ? Number(d.slice(5, 7)) : 0;
+  return (m >= 1 && m <= 12) ? m : 0;
+}
 
 export function renderStatistik(buecher, jahr, optionen = {}) {
-  const { ziele = {}, zielEditOffen = false, lokalFortschritt = {} } = optionen;
-  const liste = jahr === 'alle' ? buecher : buecher.filter(b => b.jahr === jahr);
+  const { ziele = {}, zielEditOffen = false, lokalFortschritt = {}, monat = 'alle' } = optionen;
+  const jahrListe = jahr === 'alle' ? buecher : buecher.filter(b => b.jahr === jahr);
+  const istMonat = jahr !== 'alle' && monat !== 'alle' && Number(monat) >= 1 && Number(monat) <= 12;
+  const monatNr = istMonat ? Number(monat) : 0;
+
+  // Für Monats-Chips: welche Monate im gewählten Jahr Daten haben
+  const hatMonatDaten = Array(12).fill(false);
+  jahrListe.forEach(b => {
+    if (b.status !== 'Beendet' && b.status !== 'Am Lesen') return;
+    const m = monatVonBuch(b, lokalFortschritt);
+    if (m >= 1 && m <= 12) hatMonatDaten[m - 1] = true;
+  });
+
+  const liste = istMonat
+    ? jahrListe.filter(b => monatVonBuch(b, lokalFortschritt) === monatNr)
+    : jahrListe;
   const beendet = liste.filter(b => b.status === 'Beendet');
   const amLesen = liste.filter(b => b.status === 'Am Lesen');
 
@@ -103,16 +132,32 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
   const topGenres = zaehle(beendet.flatMap(b => b.genre.split('/').map(s => s.trim())));
   const topAutoren = zaehle(beendet.map(b => b.autor));
 
-  const titel = jahr === 'alle' ? 'Alle Jahre' : 'Jahresübersicht ' + jahr;
+  const titel = jahr === 'alle'
+    ? 'Alle Jahre'
+    : istMonat
+      ? `${MONAT_LANG[monatNr - 1]} ${jahr}`
+      : 'Jahresübersicht ' + jahr;
 
-  // Jahresziel (nur für einzelnes Jahr)
-  const aktuellesZiel = jahr !== 'alle' ? Number(ziele[jahr] || 0) : 0;
+  const monatsLeisteHtml = jahr !== 'alle' ? `
+    <div class="stat-monat-leiste" aria-label="Zeitraum wählen">
+      <button type="button" class="chip ${!istMonat ? 'aktiv' : ''}" data-stat-monat="alle">Ganzes Jahr</button>
+      ${MONAT_KURZ.map((lbl, idx) => {
+        const nr = idx + 1;
+        const aktiv = istMonat && monatNr === nr;
+        const leer = !hatMonatDaten[idx];
+        return `<button type="button" class="chip ${aktiv ? 'aktiv' : ''}${leer && !aktiv ? ' stat-monat-leer' : ''}" data-stat-monat="${nr}">${lbl}</button>`;
+      }).join('')}
+    </div>
+  ` : '';
+
+  // Jahresziel (nur für einzelnes Jahr im Jahresmodus)
+  const aktuellesZiel = (jahr !== 'alle' && !istMonat) ? Number(ziele[jahr] || 0) : 0;
   const zielPct = aktuellesZiel > 0 ? Math.min(100, Math.round((beendet.length / aktuellesZiel) * 100)) : 0;
   const zielRest = aktuellesZiel > 0 ? Math.max(0, aktuellesZiel - beendet.length) : 0;
   const ringUmfang = 2 * Math.PI * 30;
   const ringOffset = ringUmfang - (zielPct / 100) * ringUmfang;
 
-  const zielBoxHtml = jahr !== 'alle' ? `
+  const zielBoxHtml = (jahr !== 'alle' && !istMonat) ? `
     <div class="stat-box ziel-box">
       <div class="ziel-kopf">
         <h3>Jahresziel ${esc(jahr)}</h3>
@@ -145,18 +190,50 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
   ` : '';
 
   if (!beendet.length && !amLesen.length) {
-    return `${zielBoxHtml}<div class="leer">
+    return `${monatsLeisteHtml}${zielBoxHtml}<div class="leer">
       <p><strong>${esc(titel)}</strong></p>
-      <p class="klein">Noch keine beendeten Bücher in diesem Zeitraum.</p>
+      <p class="klein">${istMonat ? 'Keine beendeten oder laufenden Titel in diesem Monat.' : 'Noch keine beendeten Bücher in diesem Zeitraum.'}</p>
     </div>`;
   }
 
+  const monatTitelListeHtml = istMonat ? `
+    <div class="stat-box">
+      <h3>Titel im ${esc(MONAT_LANG[monatNr - 1])} <span class="klein">(${zahl(beendet.length + amLesen.length)})</span></h3>
+      <div class="stat-monat-liste">
+        ${[...beendet, ...amLesen].map(b => {
+          const url = normalisiereCoverUrl(b.cover);
+          const istHb = b.format === 'Hörbuch';
+          const f = holeFortschritt(b, lokalFortschritt);
+          let umfang = '';
+          if (istHb) {
+            const min = berechneGehoerteMinuten(b, f);
+            umfang = b.status === 'Beendet' ? `${minZuHm(min)} Std.` : `${minZuHm(min)} gehört`;
+          } else {
+            const s = berechneGeleseneSeiten(b, f);
+            umfang = s ? (b.status === 'Beendet' ? `${zahl(s)} S.` : `${zahl(s)} S. gelesen`) : '';
+          }
+          return `<div class="stat-monat-item">
+            <div class="stat-monat-cov${istHb ? ' quadrat' : ''}">
+              ${url ? `<img src="${esc(url)}" alt="${esc(b.titel)}" loading="lazy" referrerpolicy="no-referrer">` : `<span>${esc(b.titel.slice(0, 12))}</span>`}
+            </div>
+            <div class="stat-monat-info">
+              <div class="stat-monat-titel">${esc(b.titel)}</div>
+              <div class="klein">${esc(b.format)}${umfang ? ' · ' + esc(umfang) : ''}${b.status === 'Am Lesen' ? ' · Am Lesen' : ''}</div>
+            </div>
+            <div class="stat-monat-meta">${b.bewertung ? `${b.bewertung} ★` : ''}</div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>
+  ` : '';
+
   return `
-    ${beendet.length ? `
+    ${monatsLeisteHtml}
+    ${(beendet.length || (istMonat && amLesen.length)) ? `
       <button type="button" class="wrapped-banner" id="btn-wrapped">
         <div class="wrapped-banner-txt">
-          <span class="wrapped-kicker">LESELOG RÜCKBLICK</span>
-          <strong>${jahr === 'alle' ? 'Dein Gesamt-Rückblick' : 'Dein Lesejahr ' + esc(jahr)} ansehen &amp; teilen →</strong>
+          <span class="wrapped-kicker">${istMonat ? 'LESELOG MONATS-RÜCKBLICK' : 'LESELOG RÜCKBLICK'}</span>
+          <strong>${jahr === 'alle' ? 'Dein Gesamt-Rückblick' : istMonat ? `Dein ${esc(MONAT_LANG[monatNr - 1])} ${esc(jahr)}` : 'Dein Lesejahr ' + esc(jahr)} ansehen &amp; teilen →</strong>
         </div>
         <span class="wrapped-badge">${zahl(beendet.length)} Titel</span>
       </button>
@@ -200,6 +277,9 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
       }).join('')}
     </div>
 
+    ${monatTitelListeHtml}
+
+    ${!istMonat ? `
     <div class="stat-box">
       <h3>Beendet pro Monat</h3>
       <div class="monat-chart">
@@ -245,6 +325,7 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
           }).join('')}
         </div>
       </div>
+    ` : ''}
     ` : ''}
 
     <div class="stat-box">

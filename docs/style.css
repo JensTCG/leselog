@@ -1955,7 +1955,61 @@ main {
 }
 .ft-log-mini strong { color: var(--accent); }
 
-/* ---------- Jahresziel & Rückblick-Banner in Statistik ---------- */
+/* ---------- Jahresziel, Monatsmodus & Rückblick-Banner in Statistik ---------- */
+.stat-monat-leiste {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  margin-bottom: 14px;
+  scrollbar-width: none;
+}
+.stat-monat-leiste::-webkit-scrollbar { display: none; }
+.stat-monat-leiste .chip { white-space: nowrap; flex-shrink: 0; }
+.stat-monat-leer { opacity: .45; }
+
+.stat-monat-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.stat-monat-item {
+  display: grid;
+  grid-template-columns: 40px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--ph);
+}
+.stat-monat-item:last-child { border-bottom: 0; padding-bottom: 0; }
+.stat-monat-cov {
+  width: 40px;
+  aspect-ratio: 2 / 3;
+  background: var(--ph);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 700 8px var(--mono);
+  text-align: center;
+}
+.stat-monat-cov.quadrat { aspect-ratio: 1 / 1; }
+.stat-monat-cov img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.stat-monat-info { min-width: 0; }
+.stat-monat-titel {
+  font-weight: 700;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stat-monat-meta {
+  font: 700 12px var(--mono);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
 .wrapped-banner {
   width: 100%;
   border: 2px solid var(--accent);
@@ -2304,6 +2358,7 @@ main {
 }
 .wr-pill.aktiv { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .wr-canvas-wrap {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
