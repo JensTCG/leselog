@@ -116,6 +116,7 @@ let lokalFortschritt = lese('fortschritt') || {}; // { 'jahr:titel': { einheit, 
 let tab = 'buecher'; // 'buecher' | 'statistik'
 let filterJahr = (daten?.jahre && daten.jahre[0]) || '2027';
 let filterStatMonat = 'alle';
+let filterStatAnsicht = 'kw'; // 'kw' | 'kalender'
 let filterStatus = 'alle';
 let filterFormat = 'alle';
 let sortierung = 'neueste';
@@ -435,7 +436,13 @@ function render() {
 
   renderOben();
   if (tab === 'statistik') {
-    $('#inhalt').innerHTML = renderStatistik(daten?.buecher || [], filterJahr, { ziele, zielEditOffen, lokalFortschritt, monat: filterStatMonat });
+    $('#inhalt').innerHTML = renderStatistik(daten?.buecher || [], filterJahr, {
+      ziele,
+      zielEditOffen,
+      lokalFortschritt,
+      monat: filterStatMonat,
+      monatAnsicht: filterStatAnsicht,
+    });
   } else {
     renderBuecherListe();
   }
@@ -1600,8 +1607,14 @@ $('#inhalt').addEventListener('click', e => {
     render();
     return;
   }
+  const sa = e.target.closest('[data-stat-ansicht]');
+  if (sa) {
+    filterStatAnsicht = sa.dataset.statAnsicht === 'kalender' ? 'kalender' : 'kw';
+    render();
+    return;
+  }
   if (e.target.closest('#btn-wrapped')) {
-    oeffneWrapped(daten?.buecher || [], filterJahr, lokalFortschritt, filterStatMonat, ziele);
+    oeffneWrapped(daten?.buecher || [], filterJahr, lokalFortschritt, filterStatMonat, ziele, filterStatAnsicht);
     return;
   }
   if (e.target.closest('#btn-ziel-edit')) {
@@ -1616,6 +1629,13 @@ $('#inhalt').addEventListener('click', e => {
     zielEditOffen = false;
     render();
     zeigeMeldung('Jahresziel entfernt.');
+  }
+});
+
+$('#inhalt').addEventListener('change', e => {
+  if (e.target.id === 'stat-zeitraum') {
+    filterStatMonat = e.target.value === 'alle' ? 'alle' : Number(e.target.value);
+    render();
   }
 });
 
