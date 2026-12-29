@@ -14,7 +14,10 @@ import {
   formatiereLogEintrag,
   erstelleAktualisiertenFortschritt,
   renderFortschrittOverlayHtml,
+  sliderKonfig,
+  unterZeileText,
   hmZuMin,
+  minZuHm,
 } from './fortschritt.js';
 import { oeffneWrapped } from './wrapped.js';
 
@@ -1764,24 +1767,53 @@ $('#dbody').addEventListener('input', e => {
     const b = findeBuch(overlay.id);
     if (!b) return;
     const t = e.target;
-    if (t.id === 'ft-wert-input') {
+    const aktualisiereLive = (mitInput = false, mitSlider = false) => {
+      const pct = berechneProzent(b, overlay.draft);
+      const fill = $('#dbody .ft-bar-fill');
+      const pctEl = $('#dbody .ft-pct');
+      const spct = $('#ft-slider-pct');
+      const unter = $('#ft-unter');
+      if (fill) fill.style.width = pct + '%';
+      if (pctEl) pctEl.textContent = pct + ' %';
+      if (spct) spct.textContent = pct + ' %';
+      if (unter) unter.textContent = unterZeileText(b, overlay.draft);
+      if (mitInput) {
+        const inp = $('#ft-wert-input');
+        if (inp) {
+          inp.value = (overlay.draft.einheit === 'zeit' || overlay.draft.einheit === 'rest')
+            ? minZuHm(overlay.draft.wert)
+            : String(Math.round(Number(overlay.draft.wert) || 0));
+        }
+      }
+      if (mitSlider) {
+        const sl = $('#ft-slider');
+        if (sl) {
+          const cfg = sliderKonfig(b, overlay.draft);
+          sl.max = String(cfg.max);
+          sl.value = String(cfg.val);
+        }
+      }
+    };
+
+    if (t.id === 'ft-slider') {
+      const v = Math.max(0, Number(t.value) || 0);
+      if (overlay.draft.einheit === 'rest') {
+        const max = Number(t.max) || 0;
+        overlay.draft.wert = Math.max(0, max - v);
+      } else {
+        overlay.draft.wert = v;
+      }
+      aktualisiereLive(true, false);
+    } else if (t.id === 'ft-wert-input') {
       if (overlay.draft.einheit === 'zeit' || overlay.draft.einheit === 'rest') {
         overlay.draft.wert = hmZuMin(t.value);
       } else {
         overlay.draft.wert = Math.max(0, Number(t.value) || 0);
       }
-      const pct = berechneProzent(b, overlay.draft);
-      const fill = $('#dbody .ft-bar-fill');
-      const pctEl = $('#dbody .ft-pct');
-      if (fill) fill.style.width = pct + '%';
-      if (pctEl) pctEl.textContent = pct + ' %';
+      aktualisiereLive(false, true);
     } else if (t.id === 'ft-gesamt-kap') {
       overlay.draft.gesamtKapitel = Math.max(0, Number(t.value) || 0);
-      const pct = berechneProzent(b, overlay.draft);
-      const fill = $('#dbody .ft-bar-fill');
-      const pctEl = $('#dbody .ft-pct');
-      if (fill) fill.style.width = pct + '%';
-      if (pctEl) pctEl.textContent = pct + ' %';
+      aktualisiereLive(false, true);
     } else if (t.id === 'ft-gesamt-seiten') {
       overlay.draft.gesamtSeiten = t.value;
     } else if (t.id === 'ft-gesamt-dauer') {

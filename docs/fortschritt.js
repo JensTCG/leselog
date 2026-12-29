@@ -72,8 +72,7 @@ export function holeFortschritt(buch, lokalMap = {}) {
 
 export function standardEinheit(buch) {
   if (buch?.format === 'Hörbuch') {
-    const dauerMin = buch.dauerMinuten || dauerZuMin(buch.dauer);
-    return dauerMin > 0 ? 'zeit' : 'prozent';
+    return 'kapitel';
   }
   return Number(buch?.seiten) > 0 ? 'seite' : 'prozent';
 }
@@ -81,10 +80,10 @@ export function standardEinheit(buch) {
 export function erlaubteEinheiten(buch) {
   if (buch?.format === 'Hörbuch') {
     return [
+      { id: 'kapitel', label: 'Kapitel' },
       { id: 'zeit', label: 'Std : Min' },
       { id: 'rest', label: 'Restlaufzeit' },
       { id: 'prozent', label: '%' },
-      { id: 'kapitel', label: 'Kapitel' },
     ];
   }
   return [
@@ -231,6 +230,68 @@ export function erstelleAktualisiertenFortschritt(buch, altState, draft, datum) 
   };
 }
 
+export function sliderKonfig(buch, draft) {
+  const e = draft.einheit || standardEinheit(buch);
+  const dauerMin = Number(buch?.dauerMinuten) || dauerZuMin(buch?.dauer);
+  const seiten = Number(buch?.seiten) || 0;
+  const kapitel = Math.max(0, Number(draft.gesamtKapitel) || 0);
+  const wert = Math.max(0, Number(draft.wert) || 0);
+
+  if (e === 'prozent') {
+    return { max: 100, val: Math.min(100, wert), links: '0 %', rechts: '100 %', aktiv: true };
+  }
+  if (e === 'kapitel') {
+    const max = kapitel > 0 ? kapitel : Math.max(30, wert);
+    return { max, val: Math.min(max, wert), links: 'Kap. 0', rechts: kapitel > 0 ? `Kap. ${kapitel}` : `Kap. ${max}`, aktiv: true };
+  }
+  if (e === 'seite') {
+    const max = seiten > 0 ? seiten : Math.max(300, wert);
+    return { max, val: Math.min(max, wert), links: 'S. 0', rechts: `S. ${max}`, aktiv: true };
+  }
+  if (e === 'zeit') {
+    const max = dauerMin > 0 ? dauerMin : Math.max(600, wert);
+    return { max, val: Math.min(max, wert), links: '00:00', rechts: minZuHm(max), aktiv: true };
+  }
+  if (e === 'rest') {
+    const max = dauerMin > 0 ? dauerMin : Math.max(600, wert);
+    const gehoert = Math.max(0, Math.min(max, max - wert));
+    return { max, val: gehoert, links: minZuHm(max), rechts: '00:00', aktiv: true };
+  }
+  return { max: 100, val: 0, links: '0', rechts: '100', aktiv: false };
+}
+
+export function unterZeileText(buch, draft) {
+  const e = draft.einheit || standardEinheit(buch);
+  const pct = berechneProzent(buch, draft);
+  const istHoerbuch = buch.format === 'Hörbuch';
+  const dauerMin = Number(buch.dauerMinuten) || dauerZuMin(buch.dauer);
+  const seiten = Number(buch.seiten) || 0;
+
+  if (e === 'zeit') {
+    return dauerMin > 0
+      ? `von ${minZuHm(dauerMin)} · Rest ${minZuHm(Math.max(0, dauerMin - (Number(draft.wert) || 0)))}`
+      : 'Gesamtlaufzeit unten eintragen für %';
+  }
+  if (e === 'rest') {
+    const gehoert = dauerMin > 0 ? Math.max(0, dauerMin - (Number(draft.wert) || 0)) : 0;
+    return dauerMin > 0
+      ? `Restlaufzeit · gehört: ${minZuHm(gehoert)} von ${minZuHm(dauerMin)}`
+      : 'Gesamtlaufzeit unten eintragen für %';
+  }
+  if (e === 'kapitel') {
+    const ges = Number(draft.gesamtKapitel) || 0;
+    let zeitHinweis = '';
+    if (istHoerbuch && dauerMin > 0 && ges > 0) {
+      zeitHinweis = ` (≈ ${minZuHm(Math.round((pct / 100) * dauerMin))})`;
+    }
+    return ges > 0 ? `von ${ges} Kapiteln${zeitHinweis}` : 'Gesamtzahl Kapitel unten eintragen';
+  }
+  if (e === 'seite') {
+    return seiten > 0 ? `von ${seiten} Seiten` : 'Seitenanzahl unten eintragen für %';
+  }
+  return 'Fortschritt in Prozent';
+}
+
 export function renderFortschrittOverlayHtml(buch, state, draft, coverHtml) {
   const einheiten = erlaubteEinheiten(buch);
   const e = draft.einheit || standardEinheit(buch);
@@ -239,38 +300,17 @@ export function renderFortschrittOverlayHtml(buch, state, draft, coverHtml) {
   const dauerMin = Number(buch.dauerMinuten) || dauerZuMin(buch.dauer);
   const seiten = Number(buch.seiten) || 0;
   const log = Array.isArray(state?.log) ? state.log.slice().reverse() : [];
+  const slider = sliderKonfig(buch, draft);
 
   let wertAnzeige = String(Math.round(Number(draft.wert) || 0));
-  let unterZeile = '';
+  const unterZeile = unterZeileText(buch, draft);
   let inputTyp = 'number';
   let schritt = 1;
 
-  if (e === 'zeit') {
+  if (e === 'zeit' || e === 'rest') {
     wertAnzeige = minZuHm(draft.wert);
     inputTyp = 'text';
     schritt = 15;
-    unterZeile = dauerMin > 0
-      ? `von ${minZuHm(dauerMin)} · Rest ${minZuHm(Math.max(0, dauerMin - (Number(draft.wert) || 0)))}`
-      : 'Gesamtlaufzeit unten eintragen für %';
-  } else if (e === 'rest') {
-    wertAnzeige = minZuHm(draft.wert);
-    inputTyp = 'text';
-    schritt = 15;
-    const gehoert = dauerMin > 0 ? Math.max(0, dauerMin - (Number(draft.wert) || 0)) : 0;
-    unterZeile = dauerMin > 0
-      ? `Restlaufzeit · gehört: ${minZuHm(gehoert)} von ${minZuHm(dauerMin)}`
-      : 'Gesamtlaufzeit unten eintragen für %';
-  } else if (e === 'kapitel') {
-    const ges = Number(draft.gesamtKapitel) || 0;
-    let zeitHinweis = '';
-    if (istHoerbuch && dauerMin > 0 && ges > 0) {
-      zeitHinweis = ` (≈ ${minZuHm(Math.round((pct / 100) * dauerMin))})`;
-    }
-    unterZeile = ges > 0 ? `von ${ges} Kapiteln${zeitHinweis}` : 'Gesamtzahl Kapitel unten eintragen';
-  } else if (e === 'seite') {
-    unterZeile = seiten > 0 ? `von ${seiten} Seiten` : 'Seitenanzahl unten eintragen für %';
-  } else {
-    unterZeile = 'Fortschritt in Prozent';
   }
 
   return `
@@ -297,10 +337,21 @@ export function renderFortschrittOverlayHtml(buch, state, draft, coverHtml) {
       <button type="button" class="ft-step-btn" data-ft-step="${e === 'rest' ? schritt : -schritt}" aria-label="Weniger">−</button>
       <div class="ft-wert-mitte">
         <input id="ft-wert-input" class="ft-wert-input" type="${inputTyp}" ${inputTyp === 'number' ? 'inputmode="numeric" min="0"' : 'inputmode="text"'} value="${esc(wertAnzeige)}" aria-label="Aktueller Fortschritt">
-        <div class="ft-unter">${esc(unterZeile)}</div>
+        <div class="ft-unter" id="ft-unter">${esc(unterZeile)}</div>
       </div>
       <button type="button" class="ft-step-btn" data-ft-step="${e === 'rest' ? -schritt : schritt}" aria-label="Mehr">+</button>
     </div>
+
+    ${slider.aktiv ? `
+      <div class="ft-slider-box">
+        <input id="ft-slider" class="ft-slider" type="range" min="0" max="${slider.max}" step="1" value="${slider.val}" aria-label="Fortschritt per Schieberegler">
+        <div class="ft-slider-labels">
+          <span>${esc(slider.links)}</span>
+          <strong id="ft-slider-pct">${pct} %</strong>
+          <span>${esc(slider.rechts)}</span>
+        </div>
+      </div>
+    ` : ''}
 
     ${e === 'zeit' || e === 'rest' ? `
       <div class="ft-schnell">
