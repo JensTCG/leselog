@@ -6,7 +6,7 @@ import { berechneDashboardDaten, kurzSeiten, MONAT_KURZ, MONAT_LANG } from './st
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const zahl = n => Number(n || 0).toLocaleString('de-DE');
 const dez = (n, stellen = 1) => Number(n || 0).toLocaleString('de-DE', { maximumFractionDigits: stellen });
-const WOCHENTAGE = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const FONT = '"League Spartan", sans-serif';
 
 let aktiverContainer = null;
 let keyHandler = null;
@@ -151,7 +151,7 @@ function zeichneMonatExportCanvas(ctx, W, H, d, pal, monatAnsicht) {
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
   ctx.fillStyle = pal.text;
-  ctx.font = '900 52px sans-serif';
+  ctx.font = '900 52px "League Spartan", sans-serif';
   ctx.fillText(d.zeitraumLabel, W / 2, pillY + pillH / 2);
 
   // 2. Reihe 1: 3 Kacheln (Gelesene Bücher | Seiten gelesen | Streak)
@@ -165,12 +165,12 @@ function zeichneMonatExportCanvas(ctx, W, H, d, pal, monatAnsicht) {
   zeichneKarte(ctx, pad, y, w3, h1, boxFill, rCard, boxStroke, 4);
   ctx.textAlign = 'center';
   ctx.fillStyle = pal.text;
-  ctx.font = '800 36px sans-serif';
+  ctx.font = '800 36px "League Spartan", sans-serif';
   ctx.fillText('Gelesene Bücher', pad + w3 / 2, y + 66);
 
   const numStr = zahl(d.beendetAnzahl);
   const slashStr = d.jahresZiel > 0 ? `/${zahl(d.jahresZiel)}` : '';
-  ctx.font = '900 84px sans-serif';
+  ctx.font = '900 84px "League Spartan", sans-serif';
   const wNum = ctx.measureText(numStr).width;
   const wSlash = slashStr ? ctx.measureText(slashStr).width : 0;
   const sx1 = pad + (w3 - (wNum + wSlash)) / 2;
@@ -186,20 +186,20 @@ function zeichneMonatExportCanvas(ctx, W, H, d, pal, monatAnsicht) {
   zeichneKarte(ctx, x2, y, w3, h1, boxFill, rCard, boxStroke, 4);
   ctx.textAlign = 'center';
   ctx.fillStyle = pal.text;
-  ctx.font = '800 36px sans-serif';
+  ctx.font = '800 36px "League Spartan", sans-serif';
   ctx.fillText('Seiten gelesen', x2 + w3 / 2, y + 66);
   ctx.fillStyle = zahlFarbe;
-  ctx.font = '900 92px sans-serif';
+  ctx.font = '900 92px "League Spartan", sans-serif';
   ctx.fillText(kurzSeiten(d.seiten), x2 + w3 / 2, y + 194);
 
   // Streak
   zeichneKarte(ctx, x3, y, w3, h1, boxFill, rCard, boxStroke, 4);
   ctx.textAlign = 'center';
   ctx.fillStyle = pal.text;
-  ctx.font = '800 36px sans-serif';
+  ctx.font = '800 36px "League Spartan", sans-serif';
   ctx.fillText('Streak', x3 + w3 / 2, y + 66);
   ctx.fillStyle = zahlFarbe;
-  ctx.font = '900 82px sans-serif';
+  ctx.font = '900 82px "League Spartan", sans-serif';
   ctx.fillText(`${zahl(d.streak)} Tage`, x3 + w3 / 2, y + 194);
 
   // 3. Reihe 2: 2 Kacheln (Hörbücher gehört | Im Ø gehört pro Tag)
@@ -209,18 +209,18 @@ function zeichneMonatExportCanvas(ctx, W, H, d, pal, monatAnsicht) {
   zeichneKarte(ctx, pad, y, w2, h1, boxFill, rCard, boxStroke, 4);
   ctx.textAlign = 'center';
   ctx.fillStyle = pal.text;
-  ctx.font = '800 36px sans-serif';
+  ctx.font = '800 36px "League Spartan", sans-serif';
   ctx.fillText('Hörbücher gehört', pad + w2 / 2, y + 66);
   ctx.fillStyle = zahlFarbe;
-  ctx.font = '900 88px sans-serif';
+  ctx.font = '900 88px "League Spartan", sans-serif';
   ctx.fillText(`${dez(d.hoerStd)} Std.`, pad + w2 / 2, y + 194);
 
   zeichneKarte(ctx, x2R, y, w2, h1, boxFill, rCard, boxStroke, 4);
   ctx.fillStyle = pal.text;
-  ctx.font = '800 36px sans-serif';
+  ctx.font = '800 36px "League Spartan", sans-serif';
   ctx.fillText('Im Ø gehört pro Tag', x2R + w2 / 2, y + 66);
   ctx.fillStyle = zahlFarbe;
-  ctx.font = '900 88px sans-serif';
+  ctx.font = '900 88px "League Spartan", sans-serif';
   ctx.fillText(`${dez(d.hoerStdProTag)} Std.`, x2R + w2 / 2, y + 194);
 
   // 4. Reihe 3: 4 Format-Kacheln (Hörbücher | Bücher | Manga | Comics)
@@ -238,138 +238,77 @@ function zeichneMonatExportCanvas(ctx, W, H, d, pal, monatAnsicht) {
     zeichneKarte(ctx, fx, y, w4, h1, boxFill, rCard, boxStroke, 4);
     ctx.textAlign = 'center';
     ctx.fillStyle = pal.text;
-    ctx.font = '800 36px sans-serif';
+    ctx.font = '800 36px "League Spartan", sans-serif';
     ctx.fillText(it.lbl, fx + w4 / 2, y + 66);
     ctx.fillStyle = zahlFarbe;
-    ctx.font = '900 92px sans-serif';
+    ctx.font = '900 92px "League Spartan", sans-serif';
     ctx.fillText(it.val, fx + w4 / 2, y + 194);
   });
 
-  // 5. Reihe 4 (unten): KW-Vergleich ODER Lesekalender
+  // 5. Reihe 4 (unten): KW-Vergleich (Gelesen -> | <- Gehört)
   y = 1150;
   const hBot = 684;
-  if (monatAnsicht === 'kalender' && d.kalender) {
-    zeichneKarte(ctx, pad, y, innerW, hBot, boxFill, rCard, boxStroke, 4);
-    const kal = d.kalender;
-    const inPad = 52;
+  zeichneKarte(ctx, pad, y, w2, hBot, boxFill, rCard, boxStroke, 4);
+  zeichneKarte(ctx, x2R, y, w2, hBot, boxFill, rCard, boxStroke, 4);
+
+  const bPad = 40;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = pal.text;
+  ctx.font = `800 38px ${FONT}`;
+  ctx.fillText('Gelesen', pad + bPad, y + 56);
+  ctx.font = `700 25px ${FONT}`;
+  ctx.fillText('Seiten pro Woche', pad + bPad, y + 98);
+
+  ctx.textAlign = 'right';
+  ctx.font = `800 38px ${FONT}`;
+  ctx.fillText('Gehört', x2R + w2 - bPad, y + 56);
+  ctx.font = `700 25px ${FONT}`;
+  ctx.fillText('Stunden pro Woche', x2R + w2 - bPad, y + 98);
+
+  const rows = d.kwZeilen;
+  const maxS = Math.max(1, ...rows.map(k => k.seiten));
+  const maxH = Math.max(0.1, ...rows.map(k => k.hoerStd));
+  const listTop = y + 158;
+  const listH = hBot - 196;
+  const rowStep = listH / Math.max(1, rows.length);
+  const barH = Math.min(44, Math.round(rowStep * 0.5));
+  const lblW = 108;
+  const valW = 114;
+  const maxBarW = Math.max(60, w2 - bPad * 2 - lblW - valW - 24);
+
+  rows.forEach((k, i) => {
+    const cy = listTop + rowStep * (i + 0.5);
+
     ctx.textAlign = 'left';
     ctx.fillStyle = pal.text;
-    ctx.font = '800 40px sans-serif';
-    ctx.fillText('Lesekalender', pad + inPad, y + 54);
-    ctx.fillStyle = pal.muted;
-    ctx.font = '600 26px sans-serif';
-    ctx.fillText(`${d.monatName} ${d.jahr} · ${kal.tageImMonat} Tage`, pad + inPad, y + 96);
+    ctx.font = `800 25px ${FONT}`;
+    ctx.fillText(k.label, pad + bPad, cy);
 
-    const legItems = [
-      { label: 'Gelesen', color: barGelesen },
-      { label: 'Gehört', color: barGehoert },
-      { label: 'Beides', color: pal.beides },
-    ];
-    let lx = W - pad - inPad;
-    ctx.font = '700 25px sans-serif';
-    for (let i = legItems.length - 1; i >= 0; i--) {
-      const it = legItems[i];
-      const tw = ctx.measureText(it.label).width;
-      ctx.textAlign = 'right';
-      ctx.fillStyle = pal.text;
-      ctx.fillText(it.label, lx, y + 62);
-      ctx.fillStyle = it.color;
-      ctx.beginPath();
-      ctx.arc(lx - tw - 21, y + 62, 11, 0, Math.PI * 2);
-      ctx.fill();
-      lx -= tw + 64;
-    }
-
-    const cGap = 18;
-    const cellW = Math.floor((innerW - inPad * 2 - cGap * 6) / 7);
-    const gridStartX = pad + Math.floor((innerW - (cellW * 7 + cGap * 6)) / 2);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = pal.muted;
-    ctx.font = '700 25px sans-serif';
-    WOCHENTAGE.forEach((w, i) => ctx.fillText(w, gridStartX + i * (cellW + cGap) + cellW / 2, y + 156));
-
-    const rows = Math.ceil((kal.ersterWochentag + kal.tageImMonat) / 7);
-    const gridTop = y + 196;
-    const cellH = Math.min(92, Math.floor((hBot - 236 - cGap * (rows - 1)) / rows));
-    kal.tage.forEach(t => {
-      const idx = kal.ersterWochentag + (t.tag - 1);
-      const col = idx % 7;
-      const row = Math.floor(idx / 7);
-      const cx = gridStartX + col * (cellW + cGap);
-      const cy = gridTop + row * (cellH + cGap);
-      let bg = pal.kalLeer;
-      let fg = pal.kalLeerText;
-      if (t.typ === 'gelesen') { bg = barGelesen; fg = istLight ? '#FFFFFF' : pal.gelesenText; }
-      else if (t.typ === 'gehoert') { bg = barGehoert; fg = '#FFFFFF'; }
-      else if (t.typ === 'beides') { bg = pal.beides; fg = pal.beidesText; }
-      zeichneKarte(ctx, cx, cy, cellW, cellH, bg, 20);
-      ctx.fillStyle = fg;
-      ctx.font = '800 32px sans-serif';
-      ctx.fillText(String(t.tag), cx + cellW / 2, cy + cellH / 2);
-    });
-  } else {
-    zeichneKarte(ctx, pad, y, w2, hBot, boxFill, rCard, boxStroke, 4);
-    zeichneKarte(ctx, x2R, y, w2, hBot, boxFill, rCard, boxStroke, 4);
-
-    const bPad = 40;
-    ctx.textAlign = 'left';
+    const bwL = k.seiten > 0 ? Math.max(30, Math.round((k.seiten / maxS) * maxBarW)) : 26;
+    const bxL = pad + bPad + lblW;
+    zeichneKarte(ctx, bxL, cy - barH / 2, bwL, barH, barGelesen, 14);
     ctx.fillStyle = pal.text;
-    ctx.font = '800 38px sans-serif';
-    ctx.fillText('Gelesen', pad + bPad, y + 56);
-    ctx.font = '700 25px sans-serif';
-    ctx.fillText('Seiten pro Woche', pad + bPad, y + 98);
+    ctx.font = `800 25px ${FONT}`;
+    ctx.fillText(k.seiten > 0 ? kurzSeiten(k.seiten) : '0', bxL + bwL + 14, cy);
 
     ctx.textAlign = 'right';
-    ctx.font = '800 38px sans-serif';
-    ctx.fillText('Gehört', x2R + w2 - bPad, y + 56);
-    ctx.font = '700 25px sans-serif';
-    ctx.fillText('Stunden pro Woche', x2R + w2 - bPad, y + 98);
+    ctx.fillStyle = pal.text;
+    ctx.font = `800 25px ${FONT}`;
+    ctx.fillText(k.label, x2R + w2 - bPad, cy);
 
-    const rows = d.kwZeilen;
-    const maxS = Math.max(1, ...rows.map(k => k.seiten));
-    const maxH = Math.max(0.1, ...rows.map(k => k.hoerStd));
-    const listTop = y + 158;
-    const listH = hBot - 196;
-    const rowStep = listH / Math.max(1, rows.length);
-    const barH = Math.min(44, Math.round(rowStep * 0.5));
-    const lblW = 108;
-    const valW = 114;
-    const maxBarW = Math.max(60, w2 - bPad * 2 - lblW - valW - 24);
-
-    rows.forEach((k, i) => {
-      const cy = listTop + rowStep * (i + 0.5);
-
-      ctx.textAlign = 'left';
-      ctx.fillStyle = pal.text;
-      ctx.font = '800 25px sans-serif';
-      ctx.fillText(k.label, pad + bPad, cy);
-
-      const bwL = k.seiten > 0 ? Math.max(30, Math.round((k.seiten / maxS) * maxBarW)) : 26;
-      const bxL = pad + bPad + lblW;
-      zeichneKarte(ctx, bxL, cy - barH / 2, bwL, barH, barGelesen, 14);
-      ctx.fillStyle = pal.text;
-      ctx.font = '800 25px sans-serif';
-      ctx.fillText(k.seiten > 0 ? kurzSeiten(k.seiten) : '0', bxL + bwL + 14, cy);
-
-      ctx.textAlign = 'right';
-      ctx.fillStyle = pal.text;
-      ctx.font = '800 25px sans-serif';
-      ctx.fillText(k.label, x2R + w2 - bPad, cy);
-
-      const bwR = k.hoerStd > 0 ? Math.max(30, Math.round((k.hoerStd / maxH) * maxBarW)) : 26;
-      const rightEdge = x2R + w2 - bPad - lblW;
-      const bxR = rightEdge - bwR;
-      zeichneKarte(ctx, bxR, cy - barH / 2, bwR, barH, barGehoert, 14);
-      ctx.fillStyle = pal.text;
-      ctx.font = '800 25px sans-serif';
-      ctx.fillText(k.hoerStd > 0 ? `${dez(k.hoerStd)} Std` : '0 Std', bxR - 14, cy);
-    });
-  }
+    const bwR = k.hoerStd > 0 ? Math.max(30, Math.round((k.hoerStd / maxH) * maxBarW)) : 26;
+    const rightEdge = x2R + w2 - bPad - lblW;
+    const bxR = rightEdge - bwR;
+    zeichneKarte(ctx, bxR, cy - barH / 2, bwR, barH, barGehoert, 14);
+    ctx.fillStyle = pal.text;
+    ctx.font = `800 25px ${FONT}`;
+    ctx.fillText(k.hoerStd > 0 ? `${dez(k.hoerStd)} Std` : '0 Std', bxR - 14, cy);
+  });
 
   // Fußzeile in Rot
   ctx.textAlign = 'center';
   ctx.fillStyle = zahlFarbe;
-  ctx.font = '800 32px sans-serif';
+  ctx.font = '800 32px "League Spartan", sans-serif';
   ctx.fillText(`Leselog  ·  ${d.jahr}`, W / 2, H - 68);
 }
 
@@ -405,13 +344,13 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.fillStyle = pal.text;
-  ctx.font = `900 ${Math.round(66 * S)}px sans-serif`;
+  ctx.font = `900 ${Math.round(66 * S)}px "League Spartan", sans-serif`;
   ctx.fillText('STATS', pad, y + pillH / 2);
 
   zeichneKarte(ctx, W - pad - pillW, y, pillW, pillH, pal.pillBg, pillH / 2);
   ctx.textAlign = 'center';
   ctx.fillStyle = pal.pillText;
-  ctx.font = `700 ${Math.round(38 * S)}px sans-serif`;
+  ctx.font = `700 ${Math.round(38 * S)}px "League Spartan", sans-serif`;
   ctx.fillText(d.zeitraumLabel, W - pad - pillW / 2, y + pillH / 2);
 
   y += pillH + Math.round(54 * S);
@@ -424,23 +363,23 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
   zeichneKarte(ctx, pad, y, w3, h1, pal.cardA, rCard);
   ctx.textAlign = 'center';
   ctx.fillStyle = pal.text;
-  ctx.font = `700 ${Math.round(34 * S)}px sans-serif`;
+  ctx.font = `700 ${Math.round(34 * S)}px "League Spartan", sans-serif`;
   ctx.fillText('Gelesene Bücher', pad + w3 / 2, y + h1 * 0.27);
 
   const numStr = zahl(d.beendetAnzahl);
   const subStr = d.jahresZiel > 0 ? ` von ${zahl(d.jahresZiel)}` : '';
-  ctx.font = `900 ${Math.round(68 * S)}px sans-serif`;
+  ctx.font = `900 ${Math.round(68 * S)}px "League Spartan", sans-serif`;
   const wNum = ctx.measureText(numStr).width;
-  ctx.font = `800 ${Math.round(54 * S)}px sans-serif`;
+  ctx.font = `800 ${Math.round(54 * S)}px "League Spartan", sans-serif`;
   const wSub = subStr ? ctx.measureText(subStr).width : 0;
   const startX1 = pad + (w3 - (wNum + wSub)) / 2;
   ctx.textAlign = 'left';
   ctx.fillStyle = pal.text;
-  ctx.font = `900 ${Math.round(68 * S)}px sans-serif`;
+  ctx.font = `900 ${Math.round(68 * S)}px "League Spartan", sans-serif`;
   ctx.fillText(numStr, startX1, y + h1 * 0.66);
   if (subStr) {
     ctx.fillStyle = pal.subNum;
-    ctx.font = `800 ${Math.round(54 * S)}px sans-serif`;
+    ctx.font = `800 ${Math.round(54 * S)}px "League Spartan", sans-serif`;
     ctx.fillText(subStr, startX1 + wNum, y + h1 * 0.68);
   }
 
@@ -449,9 +388,9 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
   zeichneKarte(ctx, x2, y, w3, h1, pal.cardB, rCard);
   ctx.textAlign = 'center';
   ctx.fillStyle = pal.text;
-  ctx.font = `700 ${Math.round(34 * S)}px sans-serif`;
+  ctx.font = `700 ${Math.round(34 * S)}px "League Spartan", sans-serif`;
   ctx.fillText('Seiten gelesen', x2 + w3 / 2, y + h1 * 0.27);
-  ctx.font = `900 ${Math.round(74 * S)}px sans-serif`;
+  ctx.font = `900 ${Math.round(74 * S)}px "League Spartan", sans-serif`;
   ctx.fillText(kurzSeiten(d.seiten), x2 + w3 / 2, y + h1 * 0.66);
 
   // Kachel 3: Streak
@@ -459,9 +398,9 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
   zeichneKarte(ctx, x3, y, w3, h1, pal.cardC, rCard);
   ctx.textAlign = 'center';
   ctx.fillStyle = pal.text;
-  ctx.font = `700 ${Math.round(34 * S)}px sans-serif`;
+  ctx.font = `700 ${Math.round(34 * S)}px "League Spartan", sans-serif`;
   ctx.fillText('Streak', x3 + w3 / 2, y + h1 * 0.27);
-  ctx.font = `900 ${Math.round(64 * S)}px sans-serif`;
+  ctx.font = `900 ${Math.round(64 * S)}px "League Spartan", sans-serif`;
   ctx.fillText(`${zahl(d.streak)} Tage`, x3 + w3 / 2, y + h1 * 0.66);
 
   y += h1 + Math.round(34 * S);
@@ -473,18 +412,18 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
   zeichneKarte(ctx, pad, y, w2, h2, pal.cardB, rCard);
   ctx.textAlign = 'center';
   ctx.fillStyle = pal.text;
-  ctx.font = `700 ${Math.round(34 * S)}px sans-serif`;
+  ctx.font = `700 ${Math.round(34 * S)}px "League Spartan", sans-serif`;
   ctx.fillText('Hörbücher gehört', pad + w2 / 2, y + h2 * 0.28);
-  ctx.font = `900 ${Math.round(66 * S)}px sans-serif`;
+  ctx.font = `900 ${Math.round(66 * S)}px "League Spartan", sans-serif`;
   ctx.fillText(`${dez(d.hoerStd)} Std.`, pad + w2 / 2, y + h2 * 0.68);
 
   const x2R = pad + w2 + gap;
   zeichneKarte(ctx, x2R, y, w2, h2, pal.cardNeutral, rCard);
   ctx.textAlign = 'center';
   ctx.fillStyle = pal.text;
-  ctx.font = `700 ${Math.round(34 * S)}px sans-serif`;
+  ctx.font = `700 ${Math.round(34 * S)}px "League Spartan", sans-serif`;
   ctx.fillText('Im Ø gehört pro Tag', x2R + w2 / 2, y + h2 * 0.28);
-  ctx.font = `900 ${Math.round(66 * S)}px sans-serif`;
+  ctx.font = `900 ${Math.round(66 * S)}px "League Spartan", sans-serif`;
   ctx.fillText(`${dez(d.hoerStdProTag)} Std.`, x2R + w2 / 2, y + h2 * 0.68);
 
   y += h2 + Math.round(36 * S);
@@ -499,10 +438,10 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
     zeichneKarte(ctx, pad, y, innerW, hMid, pal.cardNeutral, Math.round(44 * S));
     ctx.textAlign = 'left';
     ctx.fillStyle = pal.text;
-    ctx.font = `800 ${Math.round(42 * S)}px sans-serif`;
+    ctx.font = `800 ${Math.round(42 * S)}px "League Spartan", sans-serif`;
     ctx.fillText('Seiten gelesen', pad + Math.round(48 * S), y + Math.round(64 * S));
     ctx.fillStyle = pal.muted;
-    ctx.font = `500 ${Math.round(30 * S)}px sans-serif`;
+    ctx.font = `500 ${Math.round(30 * S)}px "League Spartan", sans-serif`;
     ctx.fillText(d.jahr === 'alle' ? 'Gesamt' : 'Dieses Jahr', pad + Math.round(48 * S), y + Math.round(112 * S));
 
     const barAreaTop = y + Math.round(220 * S);
@@ -522,11 +461,11 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
       ctx.textAlign = 'center';
       if (val > 0) {
         ctx.fillStyle = pal.text;
-        ctx.font = `${top ? '800' : '600'} ${Math.round(25 * S)}px sans-serif`;
+        ctx.font = `${top ? '800' : '600'} ${Math.round(25 * S)}px "League Spartan", sans-serif`;
         ctx.fillText(kurzSeiten(val), bx + bW / 2, by - Math.round(24 * S));
       }
       ctx.fillStyle = top ? pal.text : pal.muted;
-      ctx.font = `${top ? '800' : '500'} ${Math.round(26 * S)}px sans-serif`;
+      ctx.font = `${top ? '800' : '500'} ${Math.round(26 * S)}px "League Spartan", sans-serif`;
       ctx.fillText(MONAT_KURZ[i], bx + bW / 2, barAreaBottom + Math.round(38 * S));
     });
   } else if (monatAnsicht === 'kalender' && d.kalender) {
@@ -537,10 +476,10 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
 
     ctx.textAlign = 'left';
     ctx.fillStyle = pal.text;
-    ctx.font = `800 ${Math.round(40 * S)}px sans-serif`;
+    ctx.font = `800 ${Math.round(40 * S)}px "League Spartan", sans-serif`;
     ctx.fillText('Lesekalender', pad + inPad, y + Math.round(54 * S));
     ctx.fillStyle = pal.muted;
-    ctx.font = `500 ${Math.round(26 * S)}px sans-serif`;
+    ctx.font = `500 ${Math.round(26 * S)}px "League Spartan", sans-serif`;
     ctx.fillText(`${d.monatName} ${d.jahr} · ${kal.tageImMonat} Tage`, pad + inPad, y + Math.round(96 * S));
 
     // Legende rechts oben
@@ -550,7 +489,7 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
       { label: 'Beides', color: pal.beides },
     ];
     let lx = W - pad - inPad;
-    ctx.font = `700 ${Math.round(25 * S)}px sans-serif`;
+    ctx.font = `700 ${Math.round(25 * S)}px "League Spartan", sans-serif`;
     for (let i = legItems.length - 1; i >= 0; i--) {
       const it = legItems[i];
       const tw = ctx.measureText(it.label).width;
@@ -572,7 +511,7 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
     const weekY = y + Math.round(156 * S);
     ctx.textAlign = 'center';
     ctx.fillStyle = pal.muted;
-    ctx.font = `700 ${Math.round(25 * S)}px sans-serif`;
+    ctx.font = `700 ${Math.round(25 * S)}px "League Spartan", sans-serif`;
     WOCHENTAGE.forEach((w, i) => {
       ctx.fillText(w, gridStartX + i * (cellW + cGap) + cellW / 2, weekY);
     });
@@ -598,7 +537,7 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
 
       zeichneKarte(ctx, cx, cy, cellW, cellH, bg, Math.round(20 * S));
       ctx.fillStyle = fg;
-      ctx.font = `800 ${Math.round(32 * S)}px sans-serif`;
+      ctx.font = `800 ${Math.round(32 * S)}px "League Spartan", sans-serif`;
       ctx.fillText(String(t.tag), cx + cellW / 2, cy + cellH / 2);
     });
   } else {
@@ -609,18 +548,18 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
     const bPad = Math.round(40 * S);
     ctx.textAlign = 'left';
     ctx.fillStyle = pal.text;
-    ctx.font = `800 ${Math.round(38 * S)}px sans-serif`;
+    ctx.font = `800 ${Math.round(38 * S)}px "League Spartan", sans-serif`;
     ctx.fillText('Gelesen', pad + bPad, y + Math.round(56 * S));
     ctx.fillStyle = pal.muted;
-    ctx.font = `500 ${Math.round(25 * S)}px sans-serif`;
+    ctx.font = `500 ${Math.round(25 * S)}px "League Spartan", sans-serif`;
     ctx.fillText('Seiten pro Woche', pad + bPad, y + Math.round(100 * S));
 
     ctx.textAlign = 'right';
     ctx.fillStyle = pal.text;
-    ctx.font = `800 ${Math.round(38 * S)}px sans-serif`;
+    ctx.font = `800 ${Math.round(38 * S)}px "League Spartan", sans-serif`;
     ctx.fillText('Gehört', x2R + w2 - bPad, y + Math.round(56 * S));
     ctx.fillStyle = pal.muted;
-    ctx.font = `500 ${Math.round(25 * S)}px sans-serif`;
+    ctx.font = `500 ${Math.round(25 * S)}px "League Spartan", sans-serif`;
     ctx.fillText('Stunden pro Woche', x2R + w2 - bPad, y + Math.round(100 * S));
 
     const rows = d.kwZeilen;
@@ -645,7 +584,7 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
       // Links: KW -> Balken -> Wert
       ctx.textAlign = 'left';
       ctx.fillStyle = isTopS ? pal.text : pal.muted;
-      ctx.font = `${isTopS ? '800' : '600'} ${Math.round(25 * S)}px sans-serif`;
+      ctx.font = `${isTopS ? '800' : '600'} ${Math.round(25 * S)}px "League Spartan", sans-serif`;
       ctx.fillText(k.label, pad + bPad, cy);
 
       const bwL = k.seiten > 0 ? Math.max(Math.round(28 * S), Math.round((k.seiten / maxS) * maxBarW)) : Math.round(24 * S);
@@ -653,13 +592,13 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
       zeichneKarte(ctx, bxL, cy - barH / 2, bwL, barH, isTopS ? pal.gelesenTop : k.seiten > 0 ? pal.gelesenBar : pal.barLeer, Math.round(13 * S));
 
       ctx.fillStyle = k.seiten > 0 ? pal.text : pal.muted;
-      ctx.font = `${isTopS ? '800' : '500'} ${Math.round(25 * S)}px sans-serif`;
+      ctx.font = `${isTopS ? '800' : '500'} ${Math.round(25 * S)}px "League Spartan", sans-serif`;
       ctx.fillText(k.seiten > 0 ? kurzSeiten(k.seiten) : '0', bxL + bwL + Math.round(14 * S), cy);
 
       // Rechts: Wert <- Balken <- KW
       ctx.textAlign = 'right';
       ctx.fillStyle = isTopH ? pal.text : pal.muted;
-      ctx.font = `${isTopH ? '800' : '600'} ${Math.round(25 * S)}px sans-serif`;
+      ctx.font = `${isTopH ? '800' : '600'} ${Math.round(25 * S)}px "League Spartan", sans-serif`;
       ctx.fillText(k.label, x2R + w2 - bPad, cy);
 
       const bwR = k.hoerStd > 0 ? Math.max(Math.round(28 * S), Math.round((k.hoerStd / maxH) * maxBarW)) : Math.round(24 * S);
@@ -668,7 +607,7 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
       zeichneKarte(ctx, bxR, cy - barH / 2, bwR, barH, isTopH ? pal.gehoertTop : k.hoerStd > 0 ? pal.gehoertBar : pal.barLeer, Math.round(13 * S));
 
       ctx.fillStyle = k.hoerStd > 0 ? pal.text : pal.muted;
-      ctx.font = `${isTopH ? '800' : '500'} ${Math.round(25 * S)}px sans-serif`;
+      ctx.font = `${isTopH ? '800' : '500'} ${Math.round(25 * S)}px "League Spartan", sans-serif`;
       ctx.fillText(k.hoerStd > 0 ? `${dez(k.hoerStd)} h` : '0 h', bxR - Math.round(14 * S), cy);
     });
   }
@@ -686,16 +625,16 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
     zeichneKarte(ctx, it.x, y, w3, h4, it.bg, rCard);
     ctx.textAlign = 'center';
     ctx.fillStyle = pal.text;
-    ctx.font = `700 ${Math.round(34 * S)}px sans-serif`;
+    ctx.font = `700 ${Math.round(34 * S)}px "League Spartan", sans-serif`;
     ctx.fillText(it.lbl, it.x + w3 / 2, y + h4 * 0.28);
-    ctx.font = `900 ${Math.round(86 * S)}px sans-serif`;
+    ctx.font = `900 ${Math.round(86 * S)}px "League Spartan", sans-serif`;
     ctx.fillText(it.val, it.x + w3 / 2, y + h4 * 0.67);
   });
 
   // 6. Fußzeile zentriert in Akzentfarbe (wie in Canva)
   ctx.textAlign = 'center';
   ctx.fillStyle = pal.footer;
-  ctx.font = `800 ${Math.round(32 * S)}px sans-serif`;
+  ctx.font = `800 ${Math.round(32 * S)}px "League Spartan", sans-serif`;
   const fussTxt = d.jahr === 'alle' ? 'Leselog' : `Leselog  ·  ${d.jahr}`;
   ctx.fillText(fussTxt, W / 2, H - Math.round(64 * S));
 }
@@ -737,12 +676,6 @@ export function oeffneWrapped(buecher, jahr, lokalFortschritt = {}, startMonat =
         <div class="wr-canvas-wrap">
           <canvas id="wr-canvas"></canvas>
         </div>
-        ${d.istMonat ? `
-          <div class="wr-share-tabs">
-            <button type="button" class="wr-pill ${monatAnsicht === 'kw' ? 'aktiv' : ''}" data-wr-ansicht="kw">KW-Vergleich</button>
-            <button type="button" class="wr-pill ${monatAnsicht === 'kalender' ? 'aktiv' : ''}" data-wr-ansicht="kalender">Lesekalender</button>
-          </div>
-        ` : ''}
         <div class="wr-share-btns">
           <button type="button" class="wr-action-btn" id="wr-download">Als Bild speichern</button>
           ${typeof navigator.share === 'function' ? '<button type="button" class="wr-action-btn sekund" id="wr-native-share">Teilen …</button>' : ''}
@@ -750,7 +683,12 @@ export function oeffneWrapped(buecher, jahr, lokalFortschritt = {}, startMonat =
       </div>
     `;
     const canvas = wrap.querySelector('#wr-canvas');
-    zeichneExportCanvas(canvas, d, monatAnsicht);
+    const zeichne = () => zeichneExportCanvas(canvas, d, 'kw');
+    if (document.fonts && document.fonts.load) {
+      document.fonts.load('800 48px "League Spartan"').then(zeichne, zeichne);
+    } else {
+      zeichne();
+    }
   }
 
   function dateiname() {

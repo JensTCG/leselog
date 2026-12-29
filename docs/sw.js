@@ -1,7 +1,7 @@
 // Service Worker: App-Dateien und Buchcover offline verfügbar machen.
 // App-Dateien: erst Netz (damit Updates sofort ankommen), nach 1,5 s oder offline aus dem Cache.
 // Cover-Bilder & Schriften: einmal geladen, dann sofort aus dem Cache.
-const CACHE = 'leselog-v38';
+const CACHE = 'leselog-v39';
 const BILDER = 'leselog-bilder-v2'; // bleibt über App-Versionen hinweg erhalten
 const MAX_BILDER = 250;
 const DATEIEN = [
@@ -21,6 +21,7 @@ const DATEIEN = [
   'schrift/SpaceMono-Regular.ttf',
   'schrift/SpaceMono-Bold.ttf',
   'schrift/ArchivoBlack-Regular.ttf',
+  'schrift/LeagueSpartan.ttf',
 ];
 const BILD_HOSTS = [
   'books.google.com',

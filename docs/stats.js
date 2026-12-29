@@ -307,31 +307,6 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
       </div>
     `;
 
-    const kal = d.kalender;
-    const leerVorne = Array.from({ length: kal.ersterWochentag }, () => '<div class="st-kal-tag leer-platz"></div>').join('');
-    const kalHtml = `
-      <div class="st-card st-m-box">
-        <div class="st-kal-kopf">
-          <div>
-            <div class="st-card-titel">Lesekalender</div>
-            <div class="st-card-sub">${esc(d.monatName)} ${esc(jahr)} · ${kal.tageImMonat} Tage</div>
-          </div>
-          <div class="st-kal-legende">
-            <span><i class="st-dot gelesen"></i>Gelesen</span>
-            <span><i class="st-dot gehoert"></i>Gehört</span>
-            <span><i class="st-dot beides"></i>Beides</span>
-          </div>
-        </div>
-        <div class="st-kal-wochen">
-          ${WOCHENTAGE.map(w => `<span>${w}</span>`).join('')}
-        </div>
-        <div class="st-kal-grid">
-          ${leerVorne}
-          ${kal.tage.map(t => `<div class="st-kal-tag ${t.typ}">${t.tag}</div>`).join('')}
-        </div>
-      </div>
-    `;
-
     return `
       <div class="st-monat-wrap">
         <div class="st-kopf-mitte">
@@ -394,15 +369,11 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
           </div>
         </div>
 
-        <div class="st-ansicht-bar">
-          <div class="st-seg">
-            <button type="button" class="st-seg-btn ${monatAnsicht === 'kw' ? 'aktiv' : ''}" data-stat-ansicht="kw">KW-Vergleich</button>
-            <button type="button" class="st-seg-btn ${monatAnsicht === 'kalender' ? 'aktiv' : ''}" data-stat-ansicht="kalender">Lesekalender</button>
-          </div>
+        ${kwHtml}
+
+        <div style="display:flex;justify-content:center;margin-top:4px">
           <button type="button" class="st-export-chip" id="btn-wrapped">Als Bild teilen ↗</button>
         </div>
-
-        ${monatAnsicht === 'kalender' ? kalHtml : kwHtml}
       </div>
     `;
   }
