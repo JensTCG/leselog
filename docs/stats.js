@@ -37,7 +37,7 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
     : 0;
 
   // Rekorde (analog zur Zusammenfassung)
-  const buecherMitSeiten = beendet.filter(b => b.seiten > 0 && b.format !== 'Manga' && b.format !== 'Comic' && b.format !== 'Hörbuch');
+  const buecherMitSeiten = beendet.filter(b => b.seiten > 0 && b.format !== 'Manga' && b.format !== 'Comic');
   const comicMitSeiten = beendet.filter(b => b.seiten > 0 && b.format === 'Comic');
   const mangaMitSeiten = beendet.filter(b => b.seiten > 0 && b.format === 'Manga');
   const laengstesBuch = buecherMitSeiten.reduce((a, b) => (!a || b.seiten > a.seiten ? b : a), null);
