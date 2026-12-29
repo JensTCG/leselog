@@ -62,12 +62,27 @@ function berechneStatDaten(alleBuecher, jahr, lokalFortschritt, monat, ziele) {
       }).length
     : jahrListe.filter(b => b.status === 'Beendet').length;
 
-  // Format-Aufschlüsselung
+  // Format-Aufschlüsselung (inkl. Prozent für Format-Donut)
+  const gesamtBeendet = Math.max(1, beendet.length);
   const formate = FORMAT_LABELS.map(([id, sing, plur]) => {
     const n = beendet.filter(b => b.format === id).length;
-    return { id, anzahl: n, text: `${n} ${n === 1 ? sing : plur}` };
+    return { id, anzahl: n, pct: Math.round((n / gesamtBeendet) * 100), text: `${n} ${n === 1 ? sing : plur}` };
   });
-  const formatZeile = formate.filter(f => f.anzahl > 0).map(f => f.text).join(' · ');
+  const aktiveFormate = formate.filter(f => f.anzahl > 0);
+  const formatZeile = aktiveFormate.map(f => f.text).join(' · ');
+
+  // Sterne-Verteilung (5★ bis 1★)
+  const bewertetGesamt = Math.max(1, beendet.filter(b => b.bewertung > 0).length);
+  const sterneVerteilung = [5, 4, 3, 2, 1].map(s => {
+    const n = beendet.filter(b => Math.round(b.bewertung) === s).length;
+    return { sterne: s, anzahl: n, pct: beendet.some(b => b.bewertung > 0) ? Math.round((n / bewertetGesamt) * 100) : 0 };
+  });
+
+  // Top 5 Titel (beste Bewertung zuerst, dann neueste)
+  const top5 = beendet
+    .slice()
+    .sort((a, b) => (b.bewertung || 0) - (a.bewertung || 0) || (b.enddatum || '').localeCompare(a.enddatum || ''))
+    .slice(0, 5);
 
   // Seiten & Hörbuch-Minuten (inkl. laufender Titel im Zeitraum)
   const seiten = beendet
@@ -104,14 +119,16 @@ function berechneStatDaten(alleBuecher, jahr, lokalFortschritt, monat, ziele) {
     ? dauerListe.reduce((s, v) => s + v, 0) / dauerListe.length
     : 0;
 
-  // Genres
+  // Genres (inkl. Prozent)
   const genreMap = new Map();
   beendet.forEach(b => {
     String(b.genre || '').split('/').map(s => s.trim()).filter(Boolean).forEach(g => {
       genreMap.set(g, (genreMap.get(g) || 0) + 1);
     });
   });
-  const topGenres = [...genreMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const topGenres = [...genreMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const genreGesamt = topGenres.reduce((s, [, n]) => s + n, 0) || 1;
+  const genresMitPct = topGenres.map(([name, n]) => ({ name, anzahl: n, pct: Math.round((n / genreGesamt) * 100) }));
 
   // Monatsverteilung im Jahr (für Balkendiagramm unten)
   const proMonat = Array(12).fill(0);
@@ -151,7 +168,10 @@ function berechneStatDaten(alleBuecher, jahr, lokalFortschritt, monat, ziele) {
     angefangenAnzahl: angefangen.length,
     jahresZiel,
     kumuliertBisMonat,
+    aktiveFormate,
     formatZeile,
+    sterneVerteilung,
+    top5,
     seiten,
     hoerMin,
     hoerStd,
@@ -160,6 +180,7 @@ function berechneStatDaten(alleBuecher, jahr, lokalFortschritt, monat, ziele) {
     schnitt,
     schnittTage,
     topGenres,
+    genresMitPct,
     proMonat,
     besterMonatIdx,
     besterMonatAnzahl: maxM,
@@ -562,6 +583,294 @@ function zeichneStatistikCanvas(canvas, d, format) {
   ctx.fillText(rechtsFuss, W - pad - ctx.measureText(rechtsFuss).width, fussY);
 }
 
+function zeichneDonutCanvas(ctx, cx, cy, r, dicke, segmente, farben, trackFarbe) {
+  ctx.save();
+  ctx.lineWidth = dicke;
+  ctx.strokeStyle = trackFarbe;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const gesamt = segmente.reduce((s, x) => s + x.anzahl, 0);
+  if (gesamt > 0) {
+    let winkel = -Math.PI / 2;
+    segmente.forEach((seg, idx) => {
+      const span = (seg.anzahl / gesamt) * Math.PI * 2;
+      if (span <= 0) return;
+      ctx.strokeStyle = farben[idx % farben.length];
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, winkel + 0.03, winkel + Math.max(0.05, span - 0.03));
+      ctx.stroke();
+      winkel += span;
+    });
+  }
+  ctx.restore();
+}
+
+function zeichnePosterCanvas(canvas, d, format) {
+  const istStory = format === 'vollbild';
+  const W = 1080;
+  const H = istStory ? 1920 : 1350;
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const theme = leseThemeFarben();
+
+  const donutFarben = theme.modus === 'special'
+    ? ['#FFC72C', '#FF007F', '#00E5FF', '#A8A0BD', '#FAF6EC']
+    : theme.modus === 'dark'
+      ? ['#E5483B', '#F2A399', '#8EA4B8', '#A89FA5', '#FFFFFF']
+      : ['#D7372B', '#141414', '#6E8599', '#A89B8C', '#4A4A4A'];
+
+  ctx.fillStyle = theme.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  const pad = 56;
+  const innerW = W - pad * 2;
+  const gap = 22;
+  let y = istStory ? 96 : 70;
+
+  // Header im Reading-Stats-Stil
+  ctx.fillStyle = theme.accent;
+  ctx.font = '700 24px monospace';
+  const subHead = d.istMonat ? 'MONATS-ÜBERSICHT' : 'JAHRES-ÜBERSICHT';
+  ctx.fillText(subHead, pad, y);
+
+  y += istStory ? 72 : 58;
+  ctx.fillStyle = theme.text;
+  ctx.font = `900 ${istStory ? 66 : 54}px sans-serif`;
+  ctx.fillText(`LESESTATISTIK ${d.titel.toUpperCase()}`, pad, y, innerW);
+
+  y += istStory ? 34 : 26;
+  ctx.fillStyle = theme.muted;
+  ctx.font = '700 20px monospace';
+  ctx.fillText('BÜCHER  ·  SEITEN  ·  HÖRBÜCHER  ·  GENRES  ·  BEWERTUNGEN', pad, y, innerW);
+
+  const colW = Math.floor((innerW - gap) / 2);
+
+  // Zeile 1: Links = BISHER / ZAHLEN, Rechts = FORMAT-DONUT
+  y += istStory ? 36 : 24;
+  const row1H = istStory ? 420 : 300;
+
+  // Box 1A: Zahlen im Zeitraum
+  zeichneBentoKarte(ctx, pad, y, colW, row1H, theme.card, 22);
+  ctx.fillStyle = theme.accent;
+  ctx.font = '700 20px monospace';
+  ctx.fillText(d.istMonat ? 'IM MONAT' : 'IM JAHR', pad + 26, y + 40);
+
+  const zahlenZeilen = [
+    ['Bücher beendet', zahl(d.beendetAnzahl)],
+    ['Seiten gelesen', zahl(d.seiten)],
+    ['Hörbuch (Std.)', `${dez(d.hoerStd)} h`],
+    ['Hörbuch (Min.)', `${zahl(d.hoerMin)} Min.`],
+    ['Ø Bewertung', d.schnitt ? `${dez(d.schnitt)} ★` : '–'],
+    ['Autoren', zahl(d.autoren)],
+  ];
+  let zy = y + (istStory ? 92 : 76);
+  const zStep = istStory ? 54 : 38;
+  zahlenZeilen.forEach(([k, v]) => {
+    ctx.fillStyle = theme.muted;
+    ctx.font = `400 ${istStory ? 23 : 19}px monospace`;
+    ctx.fillText(k, pad + 26, zy);
+    ctx.fillStyle = theme.text;
+    ctx.font = `800 ${istStory ? 26 : 21}px monospace`;
+    ctx.fillText(v, pad + colW - 26 - ctx.measureText(v).width, zy);
+    zy += zStep;
+  });
+
+  // Box 1B: Format-Breakdown mit Donut
+  const xR = pad + colW + gap;
+  zeichneBentoKarte(ctx, xR, y, colW, row1H, theme.card, 22);
+  ctx.fillStyle = theme.accent;
+  ctx.font = '700 20px monospace';
+  ctx.fillText('FORMATE', xR + 26, y + 40);
+
+  const donutR = istStory ? 74 : 52;
+  const donutCx = xR + colW / 2;
+  const donutCy = y + (istStory ? 148 : 114);
+  zeichneDonutCanvas(ctx, donutCx, donutCy, donutR, istStory ? 26 : 20, d.aktiveFormate, donutFarben, theme.barTrack);
+
+  ctx.fillStyle = theme.text;
+  ctx.font = `800 ${istStory ? 34 : 26}px monospace`;
+  const midTxt = zahl(d.beendetAnzahl);
+  ctx.fillText(midTxt, donutCx - ctx.measureText(midTxt).width / 2, donutCy + 10);
+
+  let fy = donutCy + donutR + (istStory ? 44 : 30);
+  const fStep = istStory ? 38 : 28;
+  d.aktiveFormate.slice(0, 4).forEach((f, idx) => {
+    if (fy > y + row1H - 18) return;
+    ctx.fillStyle = donutFarben[idx % donutFarben.length];
+    ctx.beginPath();
+    ctx.arc(xR + 34, fy - 7, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = theme.text;
+    ctx.font = `600 ${istStory ? 22 : 18}px sans-serif`;
+    ctx.fillText(kuerzeText(ctx, f.id, colW - 140), xR + 54, fy);
+    const pTxt = `${f.pct}%`;
+    ctx.fillStyle = theme.muted;
+    ctx.font = `700 ${istStory ? 22 : 18}px monospace`;
+    ctx.fillText(pTxt, xR + colW - 26 - ctx.measureText(pTxt).width, fy);
+    fy += fStep;
+  });
+
+  y += row1H + gap;
+
+  // Zeile 2: Links = STERNE-VERTEILUNG, Rechts = GENRE-VERTEILUNG
+  const row2H = istStory ? 370 : 275;
+
+  // Box 2A: Sterne-Verteilung
+  zeichneBentoKarte(ctx, pad, y, colW, row2H, theme.card, 22);
+  ctx.fillStyle = theme.accent;
+  ctx.font = '700 20px monospace';
+  ctx.fillText('BEWERTUNGEN', pad + 26, y + 40);
+
+  let sy = y + (istStory ? 96 : 80);
+  const sStep = istStory ? 54 : 39;
+  d.sterneVerteilung.forEach(st => {
+    const sterneStr = '★'.repeat(st.sterne) + '☆'.repeat(5 - st.sterne);
+    ctx.fillStyle = st.anzahl > 0 ? theme.accent : theme.muted;
+    ctx.font = `700 ${istStory ? 26 : 21}px sans-serif`;
+    ctx.fillText(sterneStr, pad + 26, sy);
+
+    // Kleiner Balken in der Mitte
+    const bX = pad + (istStory ? 190 : 158);
+    const bW = colW - (istStory ? 286 : 244);
+    const bH = 12;
+    ctx.fillStyle = theme.barTrack;
+    rundeEcken(ctx, bX, sy - 12, bW, bH, 6);
+    ctx.fill();
+    if (st.pct > 0) {
+      ctx.fillStyle = theme.accent;
+      rundeEcken(ctx, bX, sy - 12, Math.max(10, Math.round((st.pct / 100) * bW)), bH, 6);
+      ctx.fill();
+    }
+
+    const pTxt = `${st.pct}%`;
+    ctx.fillStyle = theme.text;
+    ctx.font = `700 ${istStory ? 22 : 18}px monospace`;
+    ctx.fillText(pTxt, pad + colW - 26 - ctx.measureText(pTxt).width, sy);
+    sy += sStep;
+  });
+
+  // Box 2B: Genre-Breakdown
+  zeichneBentoKarte(ctx, xR, y, colW, row2H, theme.card, 22);
+  ctx.fillStyle = theme.accent;
+  ctx.font = '700 20px monospace';
+  ctx.fillText('GENRES', xR + 26, y + 40);
+
+  let gy = y + (istStory ? 96 : 80);
+  const gStep = istStory ? 46 : 36;
+  d.genresMitPct.slice(0, istStory ? 6 : 5).forEach((g, idx) => {
+    ctx.fillStyle = donutFarben[idx % donutFarben.length];
+    ctx.beginPath();
+    ctx.arc(xR + 34, gy - 7, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = theme.text;
+    ctx.font = `600 ${istStory ? 23 : 19}px sans-serif`;
+    ctx.fillText(kuerzeText(ctx, g.name, colW - 140), xR + 54, gy);
+    const pTxt = `${g.pct}%`;
+    ctx.fillStyle = theme.muted;
+    ctx.font = `700 ${istStory ? 22 : 18}px monospace`;
+    ctx.fillText(pTxt, xR + colW - 26 - ctx.measureText(pTxt).width, gy);
+    gy += gStep;
+  });
+
+  y += row2H + gap;
+
+  // Zeile 3: Links = TOP 5 TITEL, Rechts = JAHRESZIEL / CHALLENGE + REKORDE
+  const fussY = H - 52;
+  const row3H = Math.max(220, fussY - y - 54);
+
+  // Box 3A: Top 5 Titel
+  zeichneBentoKarte(ctx, pad, y, colW, row3H, theme.card, 22);
+  ctx.fillStyle = theme.accent;
+  ctx.font = '700 20px monospace';
+  ctx.fillText(d.istMonat ? 'TOP TITEL IM MONAT' : 'TOP 5 DES JAHRES', pad + 26, y + 40);
+
+  let ty = y + (istStory ? 96 : 78);
+  const tStep = Math.min(istStory ? 74 : 46, Math.floor((row3H - 90) / 5));
+  d.top5.forEach((b, idx) => {
+    if (ty > y + row3H - 22) return;
+    ctx.fillStyle = theme.accent;
+    ctx.font = `800 ${istStory ? 24 : 20}px monospace`;
+    ctx.fillText(`${idx + 1}.`, pad + 26, ty);
+    ctx.fillStyle = theme.text;
+    ctx.font = `600 ${istStory ? 23 : 19}px sans-serif`;
+    const titelTxt = b.bewertung ? `${b.titel} (${b.bewertung}★)` : b.titel;
+    ctx.fillText(kuerzeText(ctx, titelTxt, colW - 88), pad + 64, ty);
+    ty += tStep;
+  });
+
+  // Box 3B: Challenge-Fortschritt & Top-Autor / Rekorde
+  zeichneBentoKarte(ctx, xR, y, colW, row3H, theme.card, 22);
+  ctx.fillStyle = theme.accent;
+  ctx.font = '700 20px monospace';
+  ctx.fillText('LESE-CHALLENGE', xR + 26, y + 40);
+
+  let cy = y + (istStory ? 96 : 78);
+  if (d.jahresZiel > 0) {
+    const stand = d.istMonat ? d.kumuliertBisMonat : d.beendetAnzahl;
+    const pct = Math.round((stand / d.jahresZiel) * 100);
+    const cZeilen = [
+      ['Ziel', `${zahl(d.jahresZiel)} Bücher`],
+      ['Geschafft', `${zahl(stand)} Bücher`],
+      ['Fortschritt', `${pct} %`],
+    ];
+    cZeilen.forEach(([k, v]) => {
+      ctx.fillStyle = theme.muted;
+      ctx.font = `400 ${istStory ? 22 : 19}px monospace`;
+      ctx.fillText(k, xR + 26, cy);
+      ctx.fillStyle = k === 'Fortschritt' ? theme.accent : theme.text;
+      ctx.font = `800 ${istStory ? 24 : 20}px monospace`;
+      ctx.fillText(v, xR + colW - 26 - ctx.measureText(v).width, cy);
+      cy += istStory ? 44 : 34;
+    });
+    // Fortschrittsbalken
+    const pbW = colW - 52;
+    ctx.fillStyle = theme.barTrack;
+    rundeEcken(ctx, xR + 26, cy - 8, pbW, 16, 8);
+    ctx.fill();
+    if (pct > 0) {
+      ctx.fillStyle = theme.accent;
+      rundeEcken(ctx, xR + 26, cy - 8, Math.max(16, Math.round((Math.min(100, pct) / 100) * pbW)), 16, 8);
+      ctx.fill();
+    }
+    cy += istStory ? 54 : 36;
+  }
+
+  // Darunter Top-Autor & Längstes Buch/Hörbuch
+  const extraInfos = [
+    d.topAutor ? ['Meistgelesen', d.topAutor[0]] : null,
+    d.rekorde.buch.lang ? ['Längstes Buch', `${zahl(d.rekorde.buch.lang.seiten)} S.`] : null,
+    d.rekorde.manga.lang ? ['Längster Manga', `${zahl(d.rekorde.manga.lang.seiten)} S.`] : null,
+    d.rekorde.hoerbuch.lang ? ['Längstes Hörbuch', `${minZuHm(d.rekorde.hoerbuch.lang.dauerMinuten)} h`] : null,
+  ].filter(Boolean);
+
+  extraInfos.forEach(([k, v]) => {
+    if (cy > y + row3H - 22) return;
+    ctx.fillStyle = theme.muted;
+    ctx.font = `400 ${istStory ? 20 : 17}px monospace`;
+    ctx.fillText(k, xR + 26, cy);
+    ctx.fillStyle = theme.text;
+    ctx.font = `700 ${istStory ? 21 : 18}px sans-serif`;
+    const vw = Math.min(colW - 220, ctx.measureText(v).width);
+    ctx.fillText(kuerzeText(ctx, v, colW - 220), xR + colW - 26 - vw, cy);
+    cy += istStory ? 40 : 30;
+  });
+
+  // Fußzeile
+  ctx.fillStyle = theme.text;
+  ctx.font = '800 32px sans-serif';
+  ctx.fillText('leselog', pad, fussY);
+  const bw = ctx.measureText('leselog').width;
+  ctx.fillStyle = theme.accent;
+  ctx.fillText('*', pad + bw + 2, fussY - 4);
+  const rf = d.istMonat ? `${d.monatName} ${d.jahr}` : String(d.jahr === 'alle' ? 'Alle Jahre' : d.jahr);
+  ctx.fillStyle = theme.muted;
+  ctx.font = '400 22px monospace';
+  ctx.fillText(rf, W - pad - ctx.measureText(rf).width, fussY);
+}
+
 // ---------- Statistik-Bild-Viewer öffnen (12 Monate + 1 Jahresbild) ----------
 
 export function oeffneWrapped(buecher, jahr, lokalFortschritt = {}, startMonat = 'alle', ziele = {}) {
@@ -569,6 +878,7 @@ export function oeffneWrapped(buecher, jahr, lokalFortschritt = {}, startMonat =
   let aktiverMonat = (jahr !== 'alle' && startMonat !== 'alle' && Number(startMonat) >= 1 && Number(startMonat) <= 12)
     ? Number(startMonat)
     : 'alle';
+  let teilStil = 'bento';
   let teilFormat = 'vollbild';
 
   const jahrListe = jahr === 'alle' ? buecher : buecher.filter(b => b.jahr === jahr);
@@ -611,6 +921,8 @@ export function oeffneWrapped(buecher, jahr, lokalFortschritt = {}, startMonat =
           <canvas id="wr-canvas"></canvas>
         </div>
         <div class="wr-share-tabs">
+          <button type="button" class="wr-pill ${teilStil === 'bento' ? 'aktiv' : ''}" data-wr-stil="bento">Bento</button>
+          <button type="button" class="wr-pill ${teilStil === 'poster' ? 'aktiv' : ''}" data-wr-stil="poster">Poster</button>
           <button type="button" class="wr-pill ${teilFormat === 'vollbild' ? 'aktiv' : ''}" data-wr-format="vollbild">Story (9:16)</button>
           <button type="button" class="wr-pill ${teilFormat === 'karte' ? 'aktiv' : ''}" data-wr-format="karte">Karte (4:5)</button>
         </div>
@@ -621,7 +933,8 @@ export function oeffneWrapped(buecher, jahr, lokalFortschritt = {}, startMonat =
       </div>
     `;
     const canvas = wrap.querySelector('#wr-canvas');
-    zeichneStatistikCanvas(canvas, d, teilFormat);
+    if (teilStil === 'poster') zeichnePosterCanvas(canvas, d, teilFormat);
+    else zeichneStatistikCanvas(canvas, d, teilFormat);
   }
 
   function dateiname() {
@@ -645,6 +958,8 @@ export function oeffneWrapped(buecher, jahr, lokalFortschritt = {}, startMonat =
       render();
       return;
     }
+    const sBtn = e.target.closest('[data-wr-stil]');
+    if (sBtn) { teilStil = sBtn.dataset.wrStil; render(); return; }
     const fBtn = e.target.closest('[data-wr-format]');
     if (fBtn) { teilFormat = fBtn.dataset.wrFormat; render(); return; }
 
