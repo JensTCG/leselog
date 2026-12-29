@@ -76,16 +76,19 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
     ? bewertet.reduce((s, b) => s + b.bewertung, 0) / bewertet.length
     : 0;
 
-  // Rekorde (analog zur Zusammenfassung)
-  const buecherMitSeiten = beendet.filter(b => b.seiten > 0 && b.format !== 'Manga' && b.format !== 'Comic');
+  // Rekorde (Seiten für Buch/Comic/Manga + Dauer für Hörbuch)
+  const buecherMitSeiten = beendet.filter(b => b.seiten > 0 && (b.format === 'Buch Analog' || b.format === 'Buch Digital'));
   const comicMitSeiten = beendet.filter(b => b.seiten > 0 && b.format === 'Comic');
   const mangaMitSeiten = beendet.filter(b => b.seiten > 0 && b.format === 'Manga');
+  const hoerbuecherMitDauer = beendet.filter(b => b.format === 'Hörbuch' && (b.dauerMinuten || 0) > 0);
   const laengstesBuch = buecherMitSeiten.reduce((a, b) => (!a || b.seiten > a.seiten ? b : a), null);
   const kuerzestesBuch = buecherMitSeiten.reduce((a, b) => (!a || b.seiten < a.seiten ? b : a), null);
   const laengsterComic = comicMitSeiten.reduce((a, b) => (!a || b.seiten > a.seiten ? b : a), null);
   const kuerzesterComic = comicMitSeiten.reduce((a, b) => (!a || b.seiten < a.seiten ? b : a), null);
   const laengsterManga = mangaMitSeiten.reduce((a, b) => (!a || b.seiten > a.seiten ? b : a), null);
   const kuerzesterManga = mangaMitSeiten.reduce((a, b) => (!a || b.seiten < a.seiten ? b : a), null);
+  const laengstesHoerbuch = hoerbuecherMitDauer.reduce((a, b) => (!a || b.dauerMinuten > a.dauerMinuten ? b : a), null);
+  const kuerzestesHoerbuch = hoerbuecherMitDauer.reduce((a, b) => (!a || b.dauerMinuten < a.dauerMinuten ? b : a), null);
 
   // Monatsverteilung nach Enddatum (Anzahl, Seiten, Hörminuten)
   const proMonat = Array(12).fill(0);
@@ -150,22 +153,30 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
     </div>
   ` : '';
 
-  // Jahresziel (nur für einzelnes Jahr im Jahresmodus)
-  const aktuellesZiel = (jahr !== 'alle' && !istMonat) ? Number(ziele[jahr] || 0) : 0;
-  const zielPct = aktuellesZiel > 0 ? Math.min(100, Math.round((beendet.length / aktuellesZiel) * 100)) : 0;
-  const zielRest = aktuellesZiel > 0 ? Math.max(0, aktuellesZiel - beendet.length) : 0;
+  // Jahresziel (im Jahresmodus: Gesamtstand; im Monatsmodus: kumulativer Stand bis Ende des Monats)
+  const aktuellesZiel = jahr !== 'alle' ? Number(ziele[jahr] || 0) : 0;
+  const kumuliertBisMonat = istMonat
+    ? jahrListe.filter(b => {
+        if (b.status !== 'Beendet') return false;
+        const m = monatVonBuch(b, lokalFortschritt);
+        return m >= 1 && m <= monatNr;
+      }).length
+    : beendet.length;
+  const zielStand = istMonat ? kumuliertBisMonat : beendet.length;
+  const zielPct = aktuellesZiel > 0 ? Math.min(100, Math.round((zielStand / aktuellesZiel) * 100)) : 0;
+  const zielRest = aktuellesZiel > 0 ? Math.max(0, aktuellesZiel - zielStand) : 0;
   const ringUmfang = 2 * Math.PI * 30;
   const ringOffset = ringUmfang - (zielPct / 100) * ringUmfang;
 
-  const zielBoxHtml = (jahr !== 'alle' && !istMonat) ? `
+  const zielBoxHtml = jahr !== 'alle' ? `
     <div class="stat-box ziel-box">
       <div class="ziel-kopf">
-        <h3>Jahresziel ${esc(jahr)}</h3>
+        <h3>${istMonat ? `Jahresziel ${esc(jahr)} (bis ${esc(MONAT_LANG[monatNr - 1])})` : `Jahresziel ${esc(jahr)}`}</h3>
         <button type="button" class="chip" id="btn-ziel-edit">${aktuellesZiel ? 'Ändern' : 'Ziel setzen'}</button>
       </div>
       ${zielEditOffen ? `
         <form id="ziel-form" class="ziel-form">
-          <input id="ziel-input" type="number" inputmode="numeric" min="0" max="999" value="${esc(aktuellesZiel || '')}" placeholder="z. B. 30">
+          <input id="ziel-input" type="number" inputmode="numeric" min="0" max="999" value="${esc(aktuellesZiel || '')}" placeholder="z. B. 100">
           <button type="submit" class="chip aktiv">Speichern</button>
           ${aktuellesZiel ? '<button type="button" class="chip" id="btn-ziel-weg">Löschen</button>' : ''}
         </form>
@@ -179,12 +190,12 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
             <span class="ziel-ring-txt">${zielPct}%</span>
           </div>
           <div class="ziel-text">
-            <div class="ziel-haupt"><strong>${zahl(beendet.length)}</strong> / ${zahl(aktuellesZiel)} Titel abgeschlossen</div>
-            <div class="klein">${zielRest > 0 ? `Noch ${zahl(zielRest)} ${zielRest === 1 ? 'Titel' : 'Titel'} bis zum Ziel` : 'Jahresziel erreicht! 🎉'}</div>
+            <div class="ziel-haupt"><strong>${zahl(zielStand)}</strong> / ${zahl(aktuellesZiel)} Bücher${istMonat ? ` <span class="klein">(+${zahl(beendet.length)} im ${esc(MONAT_KURZ[monatNr - 1])})</span>` : ''}</div>
+            <div class="klein">${zielRest > 0 ? `Noch ${zahl(zielRest)} bis zum Ziel` : 'Jahresziel erreicht! 🎉'}</div>
           </div>
         </div>
       ` : `
-        <p class="klein" style="margin:0">Lege fest, wie viele Bücher, Hörbücher, Comics oder Manga du ${esc(jahr)} schaffen möchtest.</p>
+        <p class="klein" style="margin:0">Lege fest, wie viele Bücher, Hörbücher, Comics &amp; Manga du ${esc(jahr)} schaffen möchtest (z. B. 100).</p>
       `}
     </div>
   ` : '';
@@ -329,14 +340,16 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
     ` : ''}
 
     <div class="stat-box">
-      <h3>Rekorde (Seiten)</h3>
+      <h3>Rekorde</h3>
       <table class="info-tabelle" style="margin:0;border-top:0">
         <tr><th>Längstes Buch</th><td>${laengstesBuch ? `${zahl(laengstesBuch.seiten)} S. <span class="klein">(${esc(laengstesBuch.titel)})</span>` : '–'}</td></tr>
         <tr><th>Kürzestes Buch</th><td>${kuerzestesBuch ? `${zahl(kuerzestesBuch.seiten)} S. <span class="klein">(${esc(kuerzestesBuch.titel)})</span>` : '–'}</td></tr>
-        <tr><th>Längster Comic</th><td>${laengsterComic ? `${zahl(laengsterComic.seiten)} S. <span class="klein">(${esc(laengsterComic.titel)})</span>` : '–'}</td></tr>
-        <tr><th>Kürzester Comic</th><td>${kuerzesterComic ? `${zahl(kuerzesterComic.seiten)} S. <span class="klein">(${esc(kuerzesterComic.titel)})</span>` : '–'}</td></tr>
         <tr><th>Längster Manga</th><td>${laengsterManga ? `${zahl(laengsterManga.seiten)} S. <span class="klein">(${esc(laengsterManga.titel)})</span>` : '–'}</td></tr>
         <tr><th>Kürzester Manga</th><td>${kuerzesterManga ? `${zahl(kuerzesterManga.seiten)} S. <span class="klein">(${esc(kuerzesterManga.titel)})</span>` : '–'}</td></tr>
+        <tr><th>Längster Comic</th><td>${laengsterComic ? `${zahl(laengsterComic.seiten)} S. <span class="klein">(${esc(laengsterComic.titel)})</span>` : '–'}</td></tr>
+        <tr><th>Kürzester Comic</th><td>${kuerzesterComic ? `${zahl(kuerzesterComic.seiten)} S. <span class="klein">(${esc(kuerzesterComic.titel)})</span>` : '–'}</td></tr>
+        <tr><th>Längstes Hörbuch</th><td>${laengstesHoerbuch ? `${minZuHm(laengstesHoerbuch.dauerMinuten)} Std. <span class="klein">(${esc(laengstesHoerbuch.titel)})</span>` : '–'}</td></tr>
+        <tr><th>Kürzestes Hörbuch</th><td>${kuerzestesHoerbuch ? `${minZuHm(kuerzestesHoerbuch.dauerMinuten)} Std. <span class="klein">(${esc(kuerzestesHoerbuch.titel)})</span>` : '–'}</td></tr>
       </table>
     </div>
 

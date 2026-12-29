@@ -2348,6 +2348,16 @@ main {
 }
 .wr-share-top { display: flex; justify-content: space-between; align-items: center; }
 .wr-share-tabs { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.wr-monat-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+.wr-monat-tabs::-webkit-scrollbar { display: none; }
+.wr-monat-tabs .wr-pill { white-space: nowrap; flex-shrink: 0; }
+.wr-pill-leer { opacity: .45; }
 .wr-pill {
   border: 2px solid var(--line);
   background: transparent;

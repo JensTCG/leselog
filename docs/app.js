@@ -1601,7 +1601,7 @@ $('#inhalt').addEventListener('click', e => {
     return;
   }
   if (e.target.closest('#btn-wrapped')) {
-    oeffneWrapped(daten?.buecher || [], filterJahr, lokalFortschritt, filterStatMonat);
+    oeffneWrapped(daten?.buecher || [], filterJahr, lokalFortschritt, filterStatMonat, ziele);
     return;
   }
   if (e.target.closest('#btn-ziel-edit')) {
