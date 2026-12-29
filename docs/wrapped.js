@@ -1,7 +1,7 @@
 // Leselog – Jahresrückblick („Wrapped“) mit Story-Folien, Bild-Export (PNG) & Teilen.
 
 import { normalisiereCoverUrl } from './api.js';
-import { holeFortschritt } from './fortschritt.js';
+import { holeFortschritt, berechneGehoerteMinuten, berechneGeleseneSeiten } from './fortschritt.js';
 
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const zahl = n => Number(n || 0).toLocaleString('de-DE');
@@ -21,13 +21,19 @@ function berechneDaten(alleBuecher, jahr, lokalFortschritt) {
 
   const seiten = beendet
     .filter(b => b.format !== 'Hörbuch')
-    .reduce((s, b) => s + (b.seiten || 0), 0);
+    .reduce((s, b) => s + (b.seiten || 0), 0)
+    + angefangen
+      .filter(b => b.format !== 'Hörbuch')
+      .reduce((s, b) => s + berechneGeleseneSeiten(b, holeFortschritt(b, lokalFortschritt)), 0);
   const blaetter = Math.round(seiten / 2);
   const stapelCm = Math.max(1, Math.round(blaetter * 0.01 * 10) / 10);
 
   const hoerMin = beendet
     .filter(b => b.format === 'Hörbuch')
-    .reduce((s, b) => s + (b.dauerMinuten || 0), 0);
+    .reduce((s, b) => s + (b.dauerMinuten || 0), 0)
+    + angefangen
+      .filter(b => b.format === 'Hörbuch')
+      .reduce((s, b) => s + berechneGehoerteMinuten(b, holeFortschritt(b, lokalFortschritt)), 0);
   const hoerStd = hoerMin / 60;
 
   // Monate (nach Enddatum)
@@ -407,6 +413,56 @@ function zeichneCover(ctx, img, buch, x, y, w, h, radius = 8) {
   ctx.restore();
 }
 
+function leseThemeFarben() {
+  const root = document.documentElement;
+  const cs = getComputedStyle(root);
+  const varVal = (name, fallback) => (cs.getPropertyValue(name) || '').trim() || fallback;
+  const attr = root.dataset.theme || '';
+  const istSpecial = attr === 'special';
+  const istDark = attr === 'dark' || (!attr && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+  if (istSpecial) {
+    return {
+      modus: 'special',
+      bg1: '#050508',
+      bg2: '#151126',
+      bgAlt1: '#0C0B14',
+      bgAlt2: '#19132B',
+      text: varVal('--text', '#FAF6EC'),
+      muted: varVal('--muted', '#C2BCD0'),
+      accent: varVal('--accent', '#FFC72C'),
+      accent2: varVal('--neon2', '#FF007F'),
+      line: 'rgba(255, 199, 44, 0.35)',
+    };
+  }
+  if (istDark) {
+    return {
+      modus: 'dark',
+      bg1: varVal('--bg', '#111111'),
+      bg2: '#1E1E1E',
+      bgAlt1: '#161616',
+      bgAlt2: varVal('--bg', '#111111'),
+      text: varVal('--text', '#FFFFFF'),
+      muted: varVal('--muted', '#CCCCCC'),
+      accent: varVal('--accent', '#E5483B'),
+      accent2: varVal('--accent', '#E5483B'),
+      line: 'rgba(255, 255, 255, 0.22)',
+    };
+  }
+  return {
+    modus: 'light',
+    bg1: varVal('--bg', '#FFFFFF'),
+    bg2: '#F4F4F4',
+    bgAlt1: '#FFFFFF',
+    bgAlt2: varVal('--ph', '#F2F2F2'),
+    text: varVal('--text', '#111111'),
+    muted: varVal('--muted', '#444444'),
+    accent: varVal('--accent', '#D7372B'),
+    accent2: varVal('--line', '#111111'),
+    line: 'rgba(17, 17, 17, 0.18)',
+  };
+}
+
 async function zeichneExportCanvas(canvas, d, modus, format) {
   const istStory = format === 'vollbild';
   const W = 1080;
@@ -414,23 +470,32 @@ async function zeichneExportCanvas(canvas, d, modus, format) {
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
+  const theme = leseThemeFarben();
 
-  // Hintergrund-Gradient (edles Dunkelgrün / Papier-Kontrast)
+  // Hintergrund passend zum aktiven App-Theme
   const bg = ctx.createLinearGradient(0, 0, W, H);
   if (modus === 'summary') {
-    bg.addColorStop(0, '#1D3324');
-    bg.addColorStop(1, '#2E4C38');
+    bg.addColorStop(0, theme.bg1);
+    bg.addColorStop(1, theme.bg2);
   } else {
-    bg.addColorStop(0, '#F3F0E8');
-    bg.addColorStop(1, '#E7E2D5');
+    bg.addColorStop(0, theme.bgAlt1);
+    bg.addColorStop(1, theme.bgAlt2);
   }
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  const hell = modus !== 'summary';
-  const textFarbe = hell ? '#111111' : '#FAF6EC';
-  const mutedFarbe = hell ? '#555555' : 'rgba(250,246,236,0.72)';
-  const akzent = hell ? '#D7372B' : '#B7E4C7';
+  // Akzentstreifen oben passend zum Theme
+  ctx.fillStyle = theme.accent;
+  ctx.fillRect(0, 0, W, theme.modus === 'special' ? 14 : 10);
+  if (theme.modus === 'special') {
+    ctx.fillStyle = theme.accent2;
+    ctx.fillRect(0, 14, W, 6);
+  }
+
+  const textFarbe = theme.text;
+  const mutedFarbe = theme.muted;
+  const akzent = theme.accent;
+  const linienFarbe = theme.line;
 
   // Cover vorladen (nur die tatsächlich benötigten)
   const benoetigte = modus === 'summary'
@@ -469,7 +534,7 @@ async function zeichneExportCanvas(canvas, d, modus, format) {
     ctx.fillText('Titel beendet', pad + ctx.measureText(String(d.beendet.length)).width + 24, y - 10);
 
     y += 56;
-    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.strokeStyle = linienFarbe;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(pad, y);

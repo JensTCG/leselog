@@ -215,11 +215,23 @@ function normalisiereReleaseDatum(wert) {
   return '';
 }
 
+function erkenneItunesSprache(r, country) {
+  const titel = String(r.trackName || r.collectionName || '');
+  const desc = String(r.description || '').slice(0, 400);
+  if (/\((?:unabridged|abridged)\)|\bbook\s+\d+\b|\benglish edition\b/i.test(titel)) return 'Englisch';
+  if (/\((?:ungekürzt|gekürzt|hörbuch)\)|\b(?:band|staffel|folge|teil)\s+\d+\b|\b(?:gelesen von|übersetzt von|hörbuch)\b/i.test(titel + ' ' + desc)) return 'Deutsch';
+  const enTreffer = (desc.match(/\b(?:the|and|with|from|that|this|into|their|about)\b/gi) || []).length;
+  const deTreffer = (desc.match(/\b(?:und|der|die|das|ein|eine|mit|von|für|nicht|sich)\b/gi) || []).length;
+  if (enTreffer >= 4 && enTreffer > deTreffer * 2) return 'Englisch';
+  if (deTreffer >= 3 && deTreffer >= enTreffer) return 'Deutsch';
+  return country === 'de' ? 'Deutsch' : 'Englisch';
+}
+
 async function sucheItunes(abfrage, media = 'ebook', country = 'de', format = '') {
   const url = 'https://itunes.apple.com/search?term=' + encodeURIComponent(abfrage)
     + '&media=' + encodeURIComponent(media)
     + '&country=' + encodeURIComponent(country)
-    + '&limit=6';
+    + '&limit=8';
   const d = await jsonp(url);
   if (!d || !Array.isArray(d.results)) return [];
 
@@ -237,7 +249,7 @@ async function sucheItunes(abfrage, media = 'ebook', country = 'de', format = ''
       band,
       seiten: extrahiereSeitenAusText(r.description),
       genre: waehleItunesGenre(r, format),
-      sprache: country === 'de' ? 'Deutsch' : '',
+      sprache: erkenneItunesSprache(r, country),
       jahr: r.releaseDate ? String(r.releaseDate).slice(0, 4) : '',
       releasedatum: normalisiereReleaseDatum(r.releaseDate),
       verlag: '',
@@ -698,14 +710,17 @@ export async function sucheCoverAuswahl(buch) {
     .filter(passtCover);
 
   passend.sort((a, b) => {
-    const aExakt = Number(normalisiereSchluessel(a.titel) === zielNorm);
-    const bExakt = Number(normalisiereSchluessel(b.titel) === zielNorm);
-    if (aExakt !== bExakt) return bExakt - aExakt;
     if (istDeutsch) {
       const aDe = Number(/deutsch/i.test(a.sprache || ''));
       const bDe = Number(/deutsch/i.test(b.sprache || ''));
       if (aDe !== bDe) return bDe - aDe;
+      const aEn = Number(/engl/i.test(a.sprache || '') || /\(unabridged\)/i.test(a.titel || ''));
+      const bEn = Number(/engl/i.test(b.sprache || '') || /\(unabridged\)/i.test(b.titel || ''));
+      if (aEn !== bEn) return aEn - bEn;
     }
+    const aExakt = Number(normalisiereSchluessel(a.titel) === zielNorm);
+    const bExakt = Number(normalisiereSchluessel(b.titel) === zielNorm);
+    if (aExakt !== bExakt) return bExakt - aExakt;
     return 0;
   });
 
@@ -760,16 +775,19 @@ export async function sucheCover(buch) {
   const waehleBestes = liste => {
     const passend = (liste || []).filter(passtCover);
     if (!passend.length) return '';
-    // Exakte Titel- und Sprachtreffer bevorzugen
+    // Deutsche Ausgaben bei deutschen Titeln immer vor englischen bevorzugen
     passend.sort((a, b) => {
-      const aExakt = Number(normalisiereSchluessel(a.titel) === zielNorm);
-      const bExakt = Number(normalisiereSchluessel(b.titel) === zielNorm);
-      if (aExakt !== bExakt) return bExakt - aExakt;
       if (istDeutsch) {
         const aDe = Number(/deutsch/i.test(a.sprache || ''));
         const bDe = Number(/deutsch/i.test(b.sprache || ''));
         if (aDe !== bDe) return bDe - aDe;
+        const aEn = Number(/engl/i.test(a.sprache || '') || /\(unabridged\)/i.test(a.titel || ''));
+        const bEn = Number(/engl/i.test(b.sprache || '') || /\(unabridged\)/i.test(b.titel || ''));
+        if (aEn !== bEn) return aEn - bEn;
       }
+      const aExakt = Number(normalisiereSchluessel(a.titel) === zielNorm);
+      const bExakt = Number(normalisiereSchluessel(b.titel) === zielNorm);
+      if (aExakt !== bExakt) return bExakt - aExakt;
       return 0;
     });
     return passend[0].cover;

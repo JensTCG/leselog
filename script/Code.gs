@@ -586,7 +586,7 @@ function sucheHoerbuchKapitel_(anfrage) {
 
   for (let q = 0; q < queries.length; q++) {
     const url = 'https://' + host + '/1.0/catalog/products?keywords=' +
-      encodeURIComponent(queries[q]) + '&num_results=10&response_groups=product_attrs,contributors,series';
+      encodeURIComponent(queries[q]) + '&num_results=10&response_groups=media,product_attrs,contributors,series';
     try {
       const resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
       if (resp.getResponseCode() !== 200) continue;
@@ -621,7 +621,10 @@ function sucheHoerbuchKapitel_(anfrage) {
             if (String(p.authors[a].name || '').toLowerCase().indexOf(autorLow) >= 0) punkte += 25;
           }
         }
-        kandidaten.push({ asin: p.asin, punkte: punkte, dauer: pMin });
+        const imgs = p.product_images || {};
+        const imgRoh = imgs['1000'] || imgs['500'] || '';
+        const coverUrl = imgRoh ? String(imgRoh).replace('._SL500_.', '._SL1000_.') : '';
+        kandidaten.push({ asin: p.asin, punkte: punkte, dauer: pMin, cover: coverUrl });
       }
     } catch (e) {}
     if (kandidaten.some(k => k.punkte >= 140)) break;
@@ -640,6 +643,7 @@ function sucheHoerbuchKapitel_(anfrage) {
         return {
           ok: true,
           asin: asin,
+          cover: versuche[i].cover || '',
           runtimeSec: Number(ch.runtimeLengthSec) || 0,
           kapitel: ch.chapters.map(c => ({
             t: String(c.title || '').trim() || 'Kapitel',

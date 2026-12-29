@@ -870,6 +870,7 @@ async function ladeHoerbuchKapitelImOverlay(b) {
       overlay.draft.kapitel = res.kapitel;
       overlay.draft.gesamtKapitel = res.kapitel.length;
       if (res.asin) overlay.draft.asin = res.asin;
+      if (res.cover) overlay.draft.audibleCover = res.cover;
       if (!b.dauer && res.runtimeSec > 0) {
         overlay.draft.gesamtDauer = minZuHm(Math.round(res.runtimeSec / 60));
       }
@@ -918,6 +919,10 @@ async function speichereFortschritt(alsBeendet = false, event = null) {
     }
   }
 
+  if (draft.audibleCover && b.format === 'Hörbuch' && (!b.cover || b.cover.includes('mzstatic.com'))) {
+    b.cover = draft.audibleCover;
+    zusatzFelder.cover = draft.audibleCover;
+  }
   if (alsBeendet) {
     if (draft.einheit === 'seite' && b.seiten > 0) draft.wert = b.seiten;
     else if (draft.einheit === 'kapitel' && draft.gesamtKapitel > 0) draft.wert = draft.gesamtKapitel;
@@ -942,6 +947,10 @@ async function speichereFortschritt(alsBeendet = false, event = null) {
     gehoerteMinuten: berechneGehoerteMinuten(buchMitStatus, neuState),
     geleseneSeiten: berechneGeleseneSeiten(buchMitStatus, neuState),
   };
+  if (draft.audibleCover && b.format === 'Hörbuch' && (!b.cover || b.cover.includes('mzstatic.com'))) {
+    b.cover = draft.audibleCover;
+    zusatzFelder.cover = draft.audibleCover;
+  }
   if (alsBeendet) {
     felder.status = 'Beendet';
     if (!b.enddatum) {
