@@ -123,28 +123,26 @@ function zeichneKarte(ctx, x, y, w, h, fill, radius) {
   ctx.fill();
 }
 
-function zeichneExportCanvas(canvas, d, format, monatAnsicht) {
-  const istStory = format === 'vollbild';
-  const W = istStory ? 1080 : 1600;
-  const H = istStory ? 1920 : 2000;
+function zeichneExportCanvas(canvas, d, monatAnsicht) {
+  const W = 1600;
+  const H = 2000;
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
   const pal = leseThemePalette();
 
-  // Skalierungsfaktor relativ zum 1600er Canva-Raster
-  const S = W / 1600;
-  const pad = Math.round(80 * S);
+  // Exaktes 1600×2000 (4:5) Canva-Raster
+  const S = 1;
+  const pad = 80;
   const innerW = W - pad * 2;
-  const gap = Math.round(30 * S);
-  const rCard = Math.round(40 * S);
+  const gap = 30;
+  const rCard = 40;
 
   // Hintergrund
   ctx.fillStyle = pal.bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Vertikaler Offset in Story (9:16), damit alles schön ausgewogen in der Mitte sitzt
-  let y = istStory ? 140 : 76;
+  let y = 76;
 
   // 1. Header: STATS links, Zeitraum-Pill rechts
   const pillW = Math.round(460 * S);
@@ -240,7 +238,7 @@ function zeichneExportCanvas(canvas, d, format, monatAnsicht) {
   //    - Bisher Jahr: 12-Monats-Balkendiagramm (Seiten gelesen / Dieses Jahr)
   //    - Monat (kw): Spiegel-KW-Vergleich (Gelesen links -> | <- Gehört rechts)
   //    - Monat (kalender): Lesekalender (28/29/30/31 Tage + Farblegende)
-  const hMid = istStory ? 620 : 680;
+  const hMid = 680;
 
   if (!d.istMonat) {
     zeichneKarte(ctx, pad, y, innerW, hMid, pal.cardNeutral, Math.round(44 * S));
@@ -454,7 +452,6 @@ export function oeffneWrapped(buecher, jahr, lokalFortschritt = {}, startMonat =
   let aktiverMonat = (jahr !== 'alle' && startMonat !== 'alle' && Number(startMonat) >= 1 && Number(startMonat) <= 12)
     ? Number(startMonat)
     : 'alle';
-  let teilFormat = 'karte'; // 4:5 als Standard (wie Canva), 9:16 per Klick
   let monatAnsicht = startAnsicht === 'kalender' ? 'kalender' : 'kw';
 
   const wrap = document.createElement('div');
@@ -485,14 +482,12 @@ export function oeffneWrapped(buecher, jahr, lokalFortschritt = {}, startMonat =
         <div class="wr-canvas-wrap">
           <canvas id="wr-canvas"></canvas>
         </div>
-        <div class="wr-share-tabs">
-          <button type="button" class="wr-pill ${teilFormat === 'karte' ? 'aktiv' : ''}" data-wr-format="karte">Karte (4:5)</button>
-          <button type="button" class="wr-pill ${teilFormat === 'vollbild' ? 'aktiv' : ''}" data-wr-format="vollbild">Story (9:16)</button>
-          ${d.istMonat ? `
+        ${d.istMonat ? `
+          <div class="wr-share-tabs">
             <button type="button" class="wr-pill ${monatAnsicht === 'kw' ? 'aktiv' : ''}" data-wr-ansicht="kw">KW-Vergleich</button>
-            <button type="button" class="wr-pill ${monatAnsicht === 'kalender' ? 'aktiv' : ''}" data-wr-ansicht="kalender">Kalender</button>
-          ` : ''}
-        </div>
+            <button type="button" class="wr-pill ${monatAnsicht === 'kalender' ? 'aktiv' : ''}" data-wr-ansicht="kalender">Lesekalender</button>
+          </div>
+        ` : ''}
         <div class="wr-share-btns">
           <button type="button" class="wr-action-btn" id="wr-download">Als Bild speichern</button>
           ${typeof navigator.share === 'function' ? '<button type="button" class="wr-action-btn sekund" id="wr-native-share">Teilen …</button>' : ''}
@@ -500,7 +495,7 @@ export function oeffneWrapped(buecher, jahr, lokalFortschritt = {}, startMonat =
       </div>
     `;
     const canvas = wrap.querySelector('#wr-canvas');
-    zeichneExportCanvas(canvas, d, teilFormat, monatAnsicht);
+    zeichneExportCanvas(canvas, d, monatAnsicht);
   }
 
   function dateiname() {
@@ -524,8 +519,6 @@ export function oeffneWrapped(buecher, jahr, lokalFortschritt = {}, startMonat =
       render();
       return;
     }
-    const fBtn = e.target.closest('[data-wr-format]');
-    if (fBtn) { teilFormat = fBtn.dataset.wrFormat; render(); return; }
     const aBtn = e.target.closest('[data-wr-ansicht]');
     if (aBtn) { monatAnsicht = aBtn.dataset.wrAnsicht === 'kalender' ? 'kalender' : 'kw'; render(); return; }
 
