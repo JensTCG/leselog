@@ -135,6 +135,30 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
   const topGenres = zaehle(beendet.flatMap(b => b.genre.split('/').map(s => s.trim())));
   const topAutoren = zaehle(beendet.map(b => b.autor));
 
+  // Ø Lesedauer pro beendetem Titel (Startdatum → Enddatum)
+  const leseTageListe = beendet.map(b => {
+    if (!b.startdatum || !b.enddatum) return null;
+    const a = new Date(b.startdatum + 'T00:00:00');
+    const c = new Date(b.enddatum + 'T00:00:00');
+    if (isNaN(a.getTime()) || isNaN(c.getTime()) || c < a) return null;
+    return Math.max(1, Math.round((c - a) / 86400000) + 1);
+  }).filter(Boolean);
+  const schnittTage = leseTageListe.length
+    ? leseTageListe.reduce((s, v) => s + v, 0) / leseTageListe.length
+    : 0;
+
+  // Genre-Donut (SVG)
+  const genreGesamt = topGenres.reduce((s, [, n]) => s + n, 0) || 1;
+  const donutUmfang = 2 * Math.PI * 36;
+  let donutOffset = 0;
+  const donutSegmente = topGenres.map(([name, n], idx) => {
+    const anteil = n / genreGesamt;
+    const laenge = anteil * donutUmfang;
+    const seg = { name, n, pct: Math.round(anteil * 100), laenge, offset: donutOffset, idx };
+    donutOffset += laenge;
+    return seg;
+  });
+
   const titel = jahr === 'alle'
     ? 'Alle Jahre'
     : istMonat
@@ -270,7 +294,7 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
       </div>
       <div class="kpi">
         <div class="kpi-wert">${zahl(autoren)}</div>
-        <div class="kpi-label">Eindeutige Autoren${schnitt ? ' · Ø ' + dez(schnitt) + ' ★' : ''}</div>
+        <div class="kpi-label">Eindeutige Autoren${schnitt ? ' · Ø ' + dez(schnitt) + ' ★' : ''}${schnittTage ? ' · Ø ' + dez(schnittTage) + ' T.' : ''}</div>
       </div>
     </div>
 
@@ -355,12 +379,31 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
 
     ${topGenres.length ? `<div class="stat-box">
       <h3>Top Genres</h3>
-      ${topGenres.map(([g, n]) => `
-        <div class="balken-zeile">
-          <div class="balken-kopf"><span>${esc(g)}</span><strong>${n}</strong></div>
-          <div class="balken-spur"><div class="balken-fuell" style="width:${Math.round((n / topGenres[0][1]) * 100)}%"></div></div>
+      <div class="donut-wrap">
+        <div class="donut-ring">
+          <svg viewBox="0 0 100 100" aria-label="Genre-Verteilung">
+            <circle class="donut-spur" cx="50" cy="50" r="36"></circle>
+            ${donutSegmente.map(s => `
+              <circle class="donut-seg donut-c-${s.idx}" cx="50" cy="50" r="36"
+                stroke-dasharray="${Math.max(1, s.laenge - 2).toFixed(2)} ${(donutUmfang - Math.max(1, s.laenge - 2)).toFixed(2)}"
+                stroke-dashoffset="${(-s.offset).toFixed(2)}"></circle>
+            `).join('')}
+          </svg>
+          <div class="donut-mitte">
+            <span class="klein">Meist</span>
+            <strong>${esc(topGenres[0][0].slice(0, 12))}</strong>
+          </div>
         </div>
-      `).join('')}
+        <div class="donut-legende">
+          ${donutSegmente.map(s => `
+            <div class="donut-leg-item">
+              <span class="donut-dot donut-bg-${s.idx}"></span>
+              <span class="donut-leg-name">${esc(s.name)}</span>
+              <strong>${s.pct} %</strong>
+            </div>
+          `).join('')}
+        </div>
+      </div>
     </div>` : ''}
 
     ${topAutoren.length ? `<div class="stat-box">

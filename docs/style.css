@@ -2010,6 +2010,86 @@ main {
   white-space: nowrap;
 }
 
+/* Genre-Donut in Statistik */
+.donut-wrap {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.donut-ring {
+  position: relative;
+  width: 124px;
+  height: 124px;
+  flex-shrink: 0;
+}
+.donut-ring svg {
+  width: 124px;
+  height: 124px;
+  transform: rotate(-90deg);
+}
+.donut-ring circle {
+  fill: none;
+  stroke-width: 14;
+}
+.donut-spur { stroke: var(--ph); }
+.donut-c-0 { stroke: var(--accent); }
+.donut-c-1 { stroke: color-mix(in srgb, var(--accent) 62%, var(--text)); }
+.donut-c-2 { stroke: color-mix(in srgb, var(--accent) 36%, var(--muted)); }
+.donut-c-3 { stroke: var(--muted); }
+.donut-c-4 { stroke: color-mix(in srgb, var(--line) 40%, var(--bg)); }
+:root[data-theme="special"] .donut-c-1 { stroke: var(--neon2); }
+:root[data-theme="special"] .donut-c-2 { stroke: var(--neon3); }
+.donut-mitte {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 16px;
+}
+.donut-mitte strong {
+  font-size: 13px;
+  line-height: 1.15;
+  max-width: 80px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.donut-legende {
+  flex: 1;
+  min-width: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.donut-leg-item {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  font: 400 13px var(--mono);
+}
+.donut-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.donut-bg-0 { background: var(--accent); }
+.donut-bg-1 { background: color-mix(in srgb, var(--accent) 62%, var(--text)); }
+.donut-bg-2 { background: color-mix(in srgb, var(--accent) 36%, var(--muted)); }
+.donut-bg-3 { background: var(--muted); }
+.donut-bg-4 { background: color-mix(in srgb, var(--line) 40%, var(--bg)); }
+:root[data-theme="special"] .donut-bg-1 { background: var(--neon2); }
+:root[data-theme="special"] .donut-bg-2 { background: var(--neon3); }
+.donut-leg-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .wrapped-banner {
   width: 100%;
   border: 2px solid var(--accent);
