@@ -253,81 +253,53 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
   const d = berechneDashboardDaten(buecher, jahr, lokalFortschritt, monat, ziele);
 
   const dropdownHtml = jahr !== 'alle' ? `
-    <label class="st-drop-wrap" aria-label="Zeitraum wählen">
+    <label class="st-drop-wrap${d.istMonat ? ' st-drop-monat' : ''}" aria-label="Zeitraum wählen">
       <select id="stat-zeitraum" class="st-drop">
         <option value="alle" ${!d.istMonat ? 'selected' : ''}>Bisher ${esc(jahr)}</option>
         ${MONAT_LANG.map((name, i) => {
           const nr = i + 1;
-          const lbl = `${String(nr).padStart(2, '0')}/${jahr} · ${name}`;
-          return `<option value="${nr}" ${d.istMonat && d.monatNr === nr ? 'selected' : ''}>${esc(lbl)}</option>`;
+          const lbl = `${String(nr).padStart(2, '0')}/${jahr}`;
+          return `<option value="${nr}" ${d.istMonat && d.monatNr === nr ? 'selected' : ''}>${esc(lbl)} · ${esc(name)}</option>`;
         }).join('')}
       </select>
     </label>
   ` : `<span class="st-drop-statisch">Alle Jahre</span>`;
 
-  // Mittelteil: im Jahresmodus 12-Monats-Balken; im Monatsmodus umschaltbar KW-Vergleich / Lesekalender
-  let mittelHtml = '';
-  if (!d.istMonat) {
-    mittelHtml = `
-      <div class="st-card st-card-neutral st-chart-card">
-        <div class="st-card-kopf">
-          <div>
-            <div class="st-card-titel">Seiten gelesen</div>
-            <div class="st-card-sub">${jahr === 'alle' ? 'Gesamt' : 'Dieses Jahr'}</div>
-          </div>
-          <button type="button" class="st-export-chip" id="btn-wrapped">Als Bild teilen ↗</button>
-        </div>
-        <div class="st-monat-chart">
-          ${d.seitenProMonat.map((val, i) => {
-            const h = val > 0 ? Math.max(16, Math.round((val / d.maxSeitenMonat) * 124)) : 6;
-            const top = i === d.staerksterMonatIdx && val > 0;
-            return `<div class="st-m-sp">
-              <span class="st-m-val">${val > 0 ? esc(kurzSeiten(val)) : ''}</span>
-              <div class="st-m-bar ${top ? 'top' : val > 0 ? 'aktiv' : ''}" style="height:${h}px"></div>
-              <span class="st-m-lbl ${top ? 'top' : ''}">${MONAT_KURZ[i]}</span>
-            </div>`;
-          }).join('')}
-        </div>
-      </div>
-    `;
-  } else {
+  // ---------- MONATSANSICHT (01/2027 – 12/2027) nach neuem Canva-Entwurf ----------
+  if (d.istMonat) {
     const maxKwSeiten = Math.max(1, ...d.kwZeilen.map(k => k.seiten));
     const maxKwHoer = Math.max(0.1, ...d.kwZeilen.map(k => k.hoerStd));
-    const topKwSeiten = d.kwZeilen.reduce((a, b) => (b.seiten > a ? b.seiten : a), 0);
-    const topKwHoer = d.kwZeilen.reduce((a, b) => (b.hoerStd > a ? b.hoerStd : a), 0);
 
     const kwHtml = `
-      <div class="st-kw-grid">
-        <div class="st-card st-card-soft">
+      <div class="st-kw-grid st-monat-kw">
+        <div class="st-card st-m-box">
           <div class="st-card-titel">Gelesen</div>
           <div class="st-card-sub">Seiten pro Woche</div>
           <div class="st-kw-liste">
             ${d.kwZeilen.map(k => {
-              const pct = k.seiten > 0 ? Math.max(10, Math.round((k.seiten / maxKwSeiten) * 100)) : 5;
-              const isTop = k.seiten > 0 && k.seiten === topKwSeiten;
+              const pct = k.seiten > 0 ? Math.max(10, Math.round((k.seiten / maxKwSeiten) * 100)) : 6;
               return `<div class="st-kw-row">
-                <span class="st-kw-lbl ${isTop ? 'top' : ''}">${esc(k.label)}</span>
+                <span class="st-kw-lbl top">${esc(k.label)}</span>
                 <div class="st-kw-track">
-                  <div class="st-kw-bar gelesen ${isTop ? 'top' : k.seiten > 0 ? 'aktiv' : ''}" style="width:${pct}%"></div>
+                  <div class="st-kw-bar st-bar-m-gelesen" style="width:${pct}%"></div>
                 </div>
                 <span class="st-kw-val">${k.seiten > 0 ? esc(kurzSeiten(k.seiten)) : '0'}</span>
               </div>`;
             }).join('')}
           </div>
         </div>
-        <div class="st-card st-card-neutral">
+        <div class="st-card st-m-box">
           <div class="st-card-titel st-right">Gehört</div>
           <div class="st-card-sub st-right">Stunden pro Woche</div>
           <div class="st-kw-liste">
             ${d.kwZeilen.map(k => {
-              const pct = k.hoerStd > 0 ? Math.max(10, Math.round((k.hoerStd / maxKwHoer) * 100)) : 5;
-              const isTop = k.hoerStd > 0 && k.hoerStd === topKwHoer;
+              const pct = k.hoerStd > 0 ? Math.max(10, Math.round((k.hoerStd / maxKwHoer) * 100)) : 6;
               return `<div class="st-kw-row reverse">
-                <span class="st-kw-val st-right">${k.hoerStd > 0 ? esc(dez(k.hoerStd) + ' h') : '0 h'}</span>
+                <span class="st-kw-val st-right">${k.hoerStd > 0 ? esc(dez(k.hoerStd) + ' Std') : '0 Std'}</span>
                 <div class="st-kw-track reverse">
-                  <div class="st-kw-bar gehoert ${isTop ? 'top' : k.hoerStd > 0 ? 'aktiv' : ''}" style="width:${pct}%"></div>
+                  <div class="st-kw-bar st-bar-m-gehoert" style="width:${pct}%"></div>
                 </div>
-                <span class="st-kw-lbl st-right ${isTop ? 'top' : ''}">${esc(k.label)}</span>
+                <span class="st-kw-lbl st-right top">${esc(k.label)}</span>
               </div>`;
             }).join('')}
           </div>
@@ -338,7 +310,7 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
     const kal = d.kalender;
     const leerVorne = Array.from({ length: kal.ersterWochentag }, () => '<div class="st-kal-tag leer-platz"></div>').join('');
     const kalHtml = `
-      <div class="st-card st-card-neutral">
+      <div class="st-card st-m-box">
         <div class="st-kal-kopf">
           <div>
             <div class="st-card-titel">Lesekalender</div>
@@ -360,17 +332,104 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
       </div>
     `;
 
-    mittelHtml = `
-      <div class="st-ansicht-bar">
-        <div class="st-seg">
-          <button type="button" class="st-seg-btn ${monatAnsicht === 'kw' ? 'aktiv' : ''}" data-stat-ansicht="kw">KW-Vergleich</button>
-          <button type="button" class="st-seg-btn ${monatAnsicht === 'kalender' ? 'aktiv' : ''}" data-stat-ansicht="kalender">Lesekalender</button>
+    return `
+      <div class="st-monat-wrap">
+        <div class="st-kopf-mitte">
+          ${dropdownHtml}
+        </div>
+
+        <div class="st-grid-3">
+          <button type="button" class="st-card st-m-box st-card-btn" id="btn-ziel-edit" title="Jahresziel bearbeiten">
+            <div class="st-lbl">Gelesene Bücher</div>
+            <div class="st-val st-m-rot">${zahl(d.beendetAnzahl)}${d.jahresZiel > 0 ? `<span class="st-m-slash">/${zahl(d.jahresZiel)}</span>` : ''}</div>
+          </button>
+          <div class="st-card st-m-box">
+            <div class="st-lbl">Seiten gelesen</div>
+            <div class="st-val st-m-rot">${esc(kurzSeiten(d.seiten))}</div>
+          </div>
+          <div class="st-card st-m-box">
+            <div class="st-lbl">Streak</div>
+            <div class="st-val st-m-rot">${zahl(d.streak)} <span class="st-val-unit">Tage</span></div>
+          </div>
+        </div>
+
+        ${zielEditOffen ? `
+          <div class="st-card st-m-box st-ziel-edit">
+            <form id="ziel-form" class="ziel-form">
+              <label for="ziel-input" class="st-lbl" style="margin:0">Jahresziel ${esc(jahr)}:</label>
+              <input id="ziel-input" type="number" inputmode="numeric" min="0" max="999" value="${esc(d.jahresZiel || '')}" placeholder="z. B. 100">
+              <button type="submit" class="chip aktiv">Speichern</button>
+              ${d.jahresZiel ? '<button type="button" class="chip" id="btn-ziel-weg">Löschen</button>' : ''}
+            </form>
+          </div>
+        ` : ''}
+
+        <div class="st-grid-2">
+          <div class="st-card st-m-box">
+            <div class="st-lbl">Hörbücher gehört</div>
+            <div class="st-val st-m-rot">${dez(d.hoerStd)} Std.</div>
+          </div>
+          <div class="st-card st-m-box">
+            <div class="st-lbl">Im Ø gehört pro Tag</div>
+            <div class="st-val st-m-rot">${dez(d.hoerStdProTag)} Std.</div>
+          </div>
+        </div>
+
+        <div class="st-grid-4">
+          <div class="st-card st-m-box">
+            <div class="st-lbl">Hörbücher</div>
+            <div class="st-val st-m-rot st-val-big">${zahl(d.anzahlHoerbuecher)}</div>
+          </div>
+          <div class="st-card st-m-box">
+            <div class="st-lbl">Bücher</div>
+            <div class="st-val st-m-rot st-val-big">${zahl(d.anzahlBuecherPrint)}</div>
+          </div>
+          <div class="st-card st-m-box">
+            <div class="st-lbl">Manga</div>
+            <div class="st-val st-m-rot st-val-big">${zahl(d.anzahlManga)}</div>
+          </div>
+          <div class="st-card st-m-box">
+            <div class="st-lbl">Comics</div>
+            <div class="st-val st-m-rot st-val-big">${zahl(d.anzahlComics)}</div>
+          </div>
+        </div>
+
+        <div class="st-ansicht-bar">
+          <div class="st-seg">
+            <button type="button" class="st-seg-btn ${monatAnsicht === 'kw' ? 'aktiv' : ''}" data-stat-ansicht="kw">KW-Vergleich</button>
+            <button type="button" class="st-seg-btn ${monatAnsicht === 'kalender' ? 'aktiv' : ''}" data-stat-ansicht="kalender">Lesekalender</button>
+          </div>
+          <button type="button" class="st-export-chip" id="btn-wrapped">Als Bild teilen ↗</button>
+        </div>
+
+        ${monatAnsicht === 'kalender' ? kalHtml : kwHtml}
+      </div>
+    `;
+  }
+
+  // ---------- GESAMTANSICHT (Bisher 2027 – bleibt vorerst unverändert) ----------
+  const mittelHtml = `
+    <div class="st-card st-card-neutral st-chart-card">
+      <div class="st-card-kopf">
+        <div>
+          <div class="st-card-titel">Seiten gelesen</div>
+          <div class="st-card-sub">${jahr === 'alle' ? 'Gesamt' : 'Dieses Jahr'}</div>
         </div>
         <button type="button" class="st-export-chip" id="btn-wrapped">Als Bild teilen ↗</button>
       </div>
-      ${monatAnsicht === 'kalender' ? kalHtml : kwHtml}
-    `;
-  }
+      <div class="st-monat-chart">
+        ${d.seitenProMonat.map((val, i) => {
+          const h = val > 0 ? Math.max(16, Math.round((val / d.maxSeitenMonat) * 124)) : 6;
+          const top = i === d.staerksterMonatIdx && val > 0;
+          return `<div class="st-m-sp">
+            <span class="st-m-val">${val > 0 ? esc(kurzSeiten(val)) : ''}</span>
+            <div class="st-m-bar ${top ? 'top' : val > 0 ? 'aktiv' : ''}" style="height:${h}px"></div>
+            <span class="st-m-lbl ${top ? 'top' : ''}">${MONAT_KURZ[i]}</span>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>
+  `;
 
   return `
     <div class="st-kopf">

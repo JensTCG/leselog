@@ -2893,3 +2893,61 @@ main {
 .st-kal-tag.gelesen { background: var(--st-gelesen); color: var(--st-gelesen-fg); }
 .st-kal-tag.gehoert { background: var(--st-gehoert); color: var(--st-kal-fg); }
 .st-kal-tag.beides { background: var(--st-beides); color: var(--st-beides-fg); }
+
+
+/* Monatsansicht (01/2027–12/2027) nach Canva Hell-Theme (weiß + schwarzer Rahmen + rote Kennzahlen) */
+.st-kopf-mitte {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+.st-drop-monat .st-drop {
+  background: var(--card);
+  color: var(--text);
+  border: 2px solid var(--line);
+  padding: 9px 38px 9px 22px;
+  font-size: 16px;
+  font-weight: 800;
+  min-width: 190px;
+  text-align: center;
+}
+.st-drop-monat::after {
+  color: var(--text);
+  right: 16px;
+}
+.st-m-box {
+  background: var(--card);
+  border: 2px solid var(--line);
+  border-radius: 18px;
+}
+.st-m-rot {
+  color: var(--accent);
+}
+.st-m-slash {
+  color: var(--text);
+  font-weight: 800;
+}
+.st-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.st-grid-4 .st-card {
+  padding: 12px 6px;
+}
+.st-grid-4 .st-lbl {
+  font-size: 11px;
+}
+.st-bar-m-gelesen {
+  background: var(--text);
+}
+.st-bar-m-gehoert {
+  background: var(--accent);
+}
+:root[data-theme="special"] .st-bar-m-gelesen {
+  background: var(--neon3);
+}
+:root[data-theme="special"] .st-bar-m-gehoert {
+  background: var(--neon2);
+}

@@ -117,10 +117,260 @@ function rundeEcken(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function zeichneKarte(ctx, x, y, w, h, fill, radius) {
+function zeichneKarte(ctx, x, y, w, h, fill, radius, stroke = '', strokeWidth = 4) {
   ctx.fillStyle = fill;
   rundeEcken(ctx, x, y, w, h, radius);
   ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = strokeWidth;
+    ctx.stroke();
+  }
+}
+
+// Monats-Export (01/2027 – 12/2027) exakt nach deinem neuen Canva-Entwurf (weiß + schwarzer Rahmen + rote Zahlen im Hell-Theme)
+function zeichneMonatExportCanvas(ctx, W, H, d, pal, monatAnsicht) {
+  const istLight = pal.modus === 'light';
+  const boxFill = istLight ? '#FFFFFF' : pal.cardNeutral;
+  const boxStroke = istLight ? '#000000' : (pal.modus === 'special' ? '#FFC72C' : '#FFFFFF');
+  const zahlFarbe = istLight ? '#FF3131' : pal.accent;
+  const barGelesen = istLight ? '#000000' : pal.gelesenTop;
+  const barGehoert = istLight ? '#FF3131' : pal.gehoertTop;
+
+  const pad = 80;
+  const innerW = W - pad * 2;
+  const gap = 30;
+  const rCard = 40;
+
+  // 1. Zentrierte Zeitraum-Pill oben
+  const pillW = 734;
+  const pillH = 102;
+  const pillX = Math.round((W - pillW) / 2);
+  const pillY = 32;
+  zeichneKarte(ctx, pillX, pillY, pillW, pillH, boxFill, rCard, boxStroke, 4);
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = pal.text;
+  ctx.font = '900 52px sans-serif';
+  ctx.fillText(d.zeitraumLabel, W / 2, pillY + pillH / 2);
+
+  // 2. Reihe 1: 3 Kacheln (Gelesene Bücher | Seiten gelesen | Streak)
+  let y = 160;
+  const w3 = 460;
+  const h1 = 300;
+  const x2 = pad + w3 + gap;
+  const x3 = pad + (w3 + gap) * 2;
+
+  // Gelesene Bücher (Zahl in Rot + "/100" in Schwarz)
+  zeichneKarte(ctx, pad, y, w3, h1, boxFill, rCard, boxStroke, 4);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = pal.text;
+  ctx.font = '800 36px sans-serif';
+  ctx.fillText('Gelesene Bücher', pad + w3 / 2, y + 66);
+
+  const numStr = zahl(d.beendetAnzahl);
+  const slashStr = d.jahresZiel > 0 ? `/${zahl(d.jahresZiel)}` : '';
+  ctx.font = '900 84px sans-serif';
+  const wNum = ctx.measureText(numStr).width;
+  const wSlash = slashStr ? ctx.measureText(slashStr).width : 0;
+  const sx1 = pad + (w3 - (wNum + wSlash)) / 2;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = zahlFarbe;
+  ctx.fillText(numStr, sx1, y + 194);
+  if (slashStr) {
+    ctx.fillStyle = pal.text;
+    ctx.fillText(slashStr, sx1 + wNum, y + 194);
+  }
+
+  // Seiten gelesen
+  zeichneKarte(ctx, x2, y, w3, h1, boxFill, rCard, boxStroke, 4);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = pal.text;
+  ctx.font = '800 36px sans-serif';
+  ctx.fillText('Seiten gelesen', x2 + w3 / 2, y + 66);
+  ctx.fillStyle = zahlFarbe;
+  ctx.font = '900 92px sans-serif';
+  ctx.fillText(kurzSeiten(d.seiten), x2 + w3 / 2, y + 194);
+
+  // Streak
+  zeichneKarte(ctx, x3, y, w3, h1, boxFill, rCard, boxStroke, 4);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = pal.text;
+  ctx.font = '800 36px sans-serif';
+  ctx.fillText('Streak', x3 + w3 / 2, y + 66);
+  ctx.fillStyle = zahlFarbe;
+  ctx.font = '900 82px sans-serif';
+  ctx.fillText(`${zahl(d.streak)} Tage`, x3 + w3 / 2, y + 194);
+
+  // 3. Reihe 2: 2 Kacheln (Hörbücher gehört | Im Ø gehört pro Tag)
+  y = 490;
+  const w2 = 705;
+  const x2R = pad + w2 + gap;
+  zeichneKarte(ctx, pad, y, w2, h1, boxFill, rCard, boxStroke, 4);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = pal.text;
+  ctx.font = '800 36px sans-serif';
+  ctx.fillText('Hörbücher gehört', pad + w2 / 2, y + 66);
+  ctx.fillStyle = zahlFarbe;
+  ctx.font = '900 88px sans-serif';
+  ctx.fillText(`${dez(d.hoerStd)} Std.`, pad + w2 / 2, y + 194);
+
+  zeichneKarte(ctx, x2R, y, w2, h1, boxFill, rCard, boxStroke, 4);
+  ctx.fillStyle = pal.text;
+  ctx.font = '800 36px sans-serif';
+  ctx.fillText('Im Ø gehört pro Tag', x2R + w2 / 2, y + 66);
+  ctx.fillStyle = zahlFarbe;
+  ctx.font = '900 88px sans-serif';
+  ctx.fillText(`${dez(d.hoerStdProTag)} Std.`, x2R + w2 / 2, y + 194);
+
+  // 4. Reihe 3: 4 Format-Kacheln (Hörbücher | Bücher | Manga | Comics)
+  y = 820;
+  const gap4 = 28;
+  const w4 = Math.floor((innerW - gap4 * 3) / 4);
+  const fmt4 = [
+    { lbl: 'Hörbücher', val: zahl(d.anzahlHoerbuecher) },
+    { lbl: 'Bücher', val: zahl(d.anzahlBuecherPrint) },
+    { lbl: 'Manga', val: zahl(d.anzahlManga) },
+    { lbl: 'Comics', val: zahl(d.anzahlComics) },
+  ];
+  fmt4.forEach((it, i) => {
+    const fx = pad + i * (w4 + gap4);
+    zeichneKarte(ctx, fx, y, w4, h1, boxFill, rCard, boxStroke, 4);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = pal.text;
+    ctx.font = '800 36px sans-serif';
+    ctx.fillText(it.lbl, fx + w4 / 2, y + 66);
+    ctx.fillStyle = zahlFarbe;
+    ctx.font = '900 92px sans-serif';
+    ctx.fillText(it.val, fx + w4 / 2, y + 194);
+  });
+
+  // 5. Reihe 4 (unten): KW-Vergleich ODER Lesekalender
+  y = 1150;
+  const hBot = 684;
+  if (monatAnsicht === 'kalender' && d.kalender) {
+    zeichneKarte(ctx, pad, y, innerW, hBot, boxFill, rCard, boxStroke, 4);
+    const kal = d.kalender;
+    const inPad = 52;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = pal.text;
+    ctx.font = '800 40px sans-serif';
+    ctx.fillText('Lesekalender', pad + inPad, y + 54);
+    ctx.fillStyle = pal.muted;
+    ctx.font = '600 26px sans-serif';
+    ctx.fillText(`${d.monatName} ${d.jahr} · ${kal.tageImMonat} Tage`, pad + inPad, y + 96);
+
+    const legItems = [
+      { label: 'Gelesen', color: barGelesen },
+      { label: 'Gehört', color: barGehoert },
+      { label: 'Beides', color: pal.beides },
+    ];
+    let lx = W - pad - inPad;
+    ctx.font = '700 25px sans-serif';
+    for (let i = legItems.length - 1; i >= 0; i--) {
+      const it = legItems[i];
+      const tw = ctx.measureText(it.label).width;
+      ctx.textAlign = 'right';
+      ctx.fillStyle = pal.text;
+      ctx.fillText(it.label, lx, y + 62);
+      ctx.fillStyle = it.color;
+      ctx.beginPath();
+      ctx.arc(lx - tw - 21, y + 62, 11, 0, Math.PI * 2);
+      ctx.fill();
+      lx -= tw + 64;
+    }
+
+    const cGap = 18;
+    const cellW = Math.floor((innerW - inPad * 2 - cGap * 6) / 7);
+    const gridStartX = pad + Math.floor((innerW - (cellW * 7 + cGap * 6)) / 2);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = pal.muted;
+    ctx.font = '700 25px sans-serif';
+    WOCHENTAGE.forEach((w, i) => ctx.fillText(w, gridStartX + i * (cellW + cGap) + cellW / 2, y + 156));
+
+    const rows = Math.ceil((kal.ersterWochentag + kal.tageImMonat) / 7);
+    const gridTop = y + 196;
+    const cellH = Math.min(92, Math.floor((hBot - 236 - cGap * (rows - 1)) / rows));
+    kal.tage.forEach(t => {
+      const idx = kal.ersterWochentag + (t.tag - 1);
+      const col = idx % 7;
+      const row = Math.floor(idx / 7);
+      const cx = gridStartX + col * (cellW + cGap);
+      const cy = gridTop + row * (cellH + cGap);
+      let bg = pal.kalLeer;
+      let fg = pal.kalLeerText;
+      if (t.typ === 'gelesen') { bg = barGelesen; fg = istLight ? '#FFFFFF' : pal.gelesenText; }
+      else if (t.typ === 'gehoert') { bg = barGehoert; fg = '#FFFFFF'; }
+      else if (t.typ === 'beides') { bg = pal.beides; fg = pal.beidesText; }
+      zeichneKarte(ctx, cx, cy, cellW, cellH, bg, 20);
+      ctx.fillStyle = fg;
+      ctx.font = '800 32px sans-serif';
+      ctx.fillText(String(t.tag), cx + cellW / 2, cy + cellH / 2);
+    });
+  } else {
+    zeichneKarte(ctx, pad, y, w2, hBot, boxFill, rCard, boxStroke, 4);
+    zeichneKarte(ctx, x2R, y, w2, hBot, boxFill, rCard, boxStroke, 4);
+
+    const bPad = 40;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = pal.text;
+    ctx.font = '800 38px sans-serif';
+    ctx.fillText('Gelesen', pad + bPad, y + 56);
+    ctx.font = '700 25px sans-serif';
+    ctx.fillText('Seiten pro Woche', pad + bPad, y + 98);
+
+    ctx.textAlign = 'right';
+    ctx.font = '800 38px sans-serif';
+    ctx.fillText('Gehört', x2R + w2 - bPad, y + 56);
+    ctx.font = '700 25px sans-serif';
+    ctx.fillText('Stunden pro Woche', x2R + w2 - bPad, y + 98);
+
+    const rows = d.kwZeilen;
+    const maxS = Math.max(1, ...rows.map(k => k.seiten));
+    const maxH = Math.max(0.1, ...rows.map(k => k.hoerStd));
+    const listTop = y + 158;
+    const listH = hBot - 196;
+    const rowStep = listH / Math.max(1, rows.length);
+    const barH = Math.min(44, Math.round(rowStep * 0.5));
+    const lblW = 108;
+    const valW = 114;
+    const maxBarW = Math.max(60, w2 - bPad * 2 - lblW - valW - 24);
+
+    rows.forEach((k, i) => {
+      const cy = listTop + rowStep * (i + 0.5);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = pal.text;
+      ctx.font = '800 25px sans-serif';
+      ctx.fillText(k.label, pad + bPad, cy);
+
+      const bwL = k.seiten > 0 ? Math.max(30, Math.round((k.seiten / maxS) * maxBarW)) : 26;
+      const bxL = pad + bPad + lblW;
+      zeichneKarte(ctx, bxL, cy - barH / 2, bwL, barH, barGelesen, 14);
+      ctx.fillStyle = pal.text;
+      ctx.font = '800 25px sans-serif';
+      ctx.fillText(k.seiten > 0 ? kurzSeiten(k.seiten) : '0', bxL + bwL + 14, cy);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = pal.text;
+      ctx.font = '800 25px sans-serif';
+      ctx.fillText(k.label, x2R + w2 - bPad, cy);
+
+      const bwR = k.hoerStd > 0 ? Math.max(30, Math.round((k.hoerStd / maxH) * maxBarW)) : 26;
+      const rightEdge = x2R + w2 - bPad - lblW;
+      const bxR = rightEdge - bwR;
+      zeichneKarte(ctx, bxR, cy - barH / 2, bwR, barH, barGehoert, 14);
+      ctx.fillStyle = pal.text;
+      ctx.font = '800 25px sans-serif';
+      ctx.fillText(k.hoerStd > 0 ? `${dez(k.hoerStd)} Std` : '0 Std', bxR - 14, cy);
+    });
+  }
+
+  // Fußzeile in Rot
+  ctx.textAlign = 'center';
+  ctx.fillStyle = zahlFarbe;
+  ctx.font = '800 32px sans-serif';
+  ctx.fillText(`Leselog  ·  ${d.jahr}`, W / 2, H - 68);
 }
 
 function zeichneExportCanvas(canvas, d, monatAnsicht) {
@@ -131,16 +381,21 @@ function zeichneExportCanvas(canvas, d, monatAnsicht) {
   const ctx = canvas.getContext('2d');
   const pal = leseThemePalette();
 
-  // Exaktes 1600×2000 (4:5) Canva-Raster
+  // Hintergrund
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  if (d.istMonat) {
+    zeichneMonatExportCanvas(ctx, W, H, d, pal, monatAnsicht);
+    return;
+  }
+
+  // Exaktes 1600×2000 (4:5) Canva-Raster (Gesamt 2027 – bleibt vorerst wie gehabt)
   const S = 1;
   const pad = 80;
   const innerW = W - pad * 2;
   const gap = 30;
   const rCard = 40;
-
-  // Hintergrund
-  ctx.fillStyle = pal.bg;
-  ctx.fillRect(0, 0, W, H);
 
   let y = 76;
 
