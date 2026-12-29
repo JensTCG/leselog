@@ -248,6 +248,8 @@ function doPost(e) {
       ergebnis = aktualisiereFelder_(body.jahr, body.zeile, body.felder || {});
     } else if (aktion === 'delete') {
       ergebnis = loescheBuch_(body.jahr, body.zeile, body.titel);
+    } else if (aktion === 'kapitelSuchen') {
+      ergebnis = sucheHoerbuchKapitel_(body);
     } else {
       return json_({ ok: false, error: 'Unbekannte Aktion: ' + aktion });
     }
@@ -297,13 +299,13 @@ function speichereBuch_(buch) {
     info.letzteSpalte = neueSp;
   }
   if (buch.fortschritt && !info.spalten['Fortschritt']) {
-    const neueSp = info.letzteSpalte + 1;
-    const quellSp = info.letzteSpalte;
-    const kopfZelle = blatt.getRange(info.kopfZeile, neueSp);
-    blatt.getRange(info.kopfZeile, quellSp).copyFormatToRange(blatt, neueSp, neueSp, info.kopfZeile, info.kopfZeile);
-    kopfZelle.setValue('Fortschritt');
-    info.spalten['Fortschritt'] = neueSp;
-    info.letzteSpalte = neueSp;
+    stelleSpalteSicher_(blatt, info, 'Fortschritt');
+  }
+  if ((buch.gehoerteMinuten || buch.fortschritt) && !info.spalten['Gehörte Minuten']) {
+    stelleSpalteSicher_(blatt, info, 'Gehörte Minuten');
+  }
+  if ((buch.geleseneSeiten || buch.fortschritt) && !info.spalten['Gelesene Seiten']) {
+    stelleSpalteSicher_(blatt, info, 'Gelesene Seiten');
   }
 
   let zeile = Number(buch.zeile);
@@ -338,6 +340,21 @@ function speichereBuch_(buch) {
   if (info.spalten['Fortschritt']) {
     felder['Fortschritt'] = buch.fortschritt || '';
   }
+  if (info.spalten['Gehörte Minuten'] || info.spalten['Gelesene Seiten']) {
+    const ber = berechneFortschrittZahlen_(
+      felder['Format'],
+      felder['Status'],
+      Number(buch.seiten) || 0,
+      Number(buch.dauerMinuten) || dauerZuMinuten_(buch.dauer || ''),
+      buch.fortschritt || ''
+    );
+    if (info.spalten['Gehörte Minuten']) {
+      felder['Gehörte Minuten'] = buch.gehoerteMinuten !== undefined ? Number(buch.gehoerteMinuten) : ber.gehoerteMinuten;
+    }
+    if (info.spalten['Gelesene Seiten']) {
+      felder['Gelesene Seiten'] = buch.geleseneSeiten !== undefined ? Number(buch.geleseneSeiten) : ber.geleseneSeiten;
+    }
+  }
 
   schreibeFelder_(blatt, info, zeile, felder);
   return { ok: true, jahr: jahr, zeile: zeile };
@@ -361,21 +378,44 @@ function aktualisiereFelder_(jahr, zeile, felder) {
     notizen: 'Notizen',
     cover: 'Cover',
     fortschritt: 'Fortschritt',
+    gehoerteMinuten: 'Gehörte Minuten',
+    geleseneSeiten: 'Gelesene Seiten',
     seiten: 'Seitenanzahl',
     dauer: 'Dauer (HH:MM:SS)',
   };
+  const autoSpalten = ['Cover', 'Releasedatum', 'Fortschritt', 'Gehörte Minuten', 'Gelesene Seiten'];
   const zuSchreiben = {};
   Object.keys(felder).forEach(k => {
     const spName = mapping[k] || k;
-    if ((spName === 'Cover' || spName === 'Releasedatum' || spName === 'Fortschritt') && felder[k] && !info.spalten[spName]) {
-      const neueSp = info.letzteSpalte + 1;
-      blatt.getRange(info.kopfZeile, info.letzteSpalte).copyFormatToRange(blatt, neueSp, neueSp, info.kopfZeile, info.kopfZeile);
-      blatt.getRange(info.kopfZeile, neueSp).setValue(spName);
-      info.spalten[spName] = neueSp;
-      info.letzteSpalte = neueSp;
+    if (autoSpalten.indexOf(spName) >= 0 && felder[k] !== '' && felder[k] !== null && felder[k] !== undefined && !info.spalten[spName]) {
+      stelleSpalteSicher_(blatt, info, spName);
     }
     if (info.spalten[spName]) zuSchreiben[spName] = felder[k];
   });
+
+  if (
+    (zuSchreiben['Fortschritt'] !== undefined || zuSchreiben['Status'] !== undefined) &&
+    zuSchreiben['Gehörte Minuten'] === undefined &&
+    zuSchreiben['Gelesene Seiten'] === undefined
+  ) {
+    const breite = blatt.getLastColumn();
+    const row = blatt.getRange(r, 1, 1, breite).getValues()[0];
+    const disp = blatt.getRange(r, 1, 1, breite).getDisplayValues()[0];
+    const fmt = zuSchreiben['Format'] || getDisp_(disp, info.spalten, 'Format') || 'Buch Analog';
+    const st = zuSchreiben['Status'] || getDisp_(disp, info.spalten, 'Status') || 'Beendet';
+    const seiten = zuSchreiben['Seitenanzahl'] !== undefined ? Number(zuSchreiben['Seitenanzahl']) : leseZahl_(getVal_(row, info.spalten, 'Seitenanzahl'));
+    const dauerMin = leseZahl_(getVal_(row, info.spalten, 'Dauer (Minuten)')) || dauerZuMinuten_(zuSchreiben['Dauer (HH:MM:SS)'] || getDisp_(disp, info.spalten, 'Dauer (HH:MM:SS)'));
+    const fRaw = zuSchreiben['Fortschritt'] !== undefined ? zuSchreiben['Fortschritt'] : getDisp_(disp, info.spalten, 'Fortschritt');
+    const ber = berechneFortschrittZahlen_(fmt, st, seiten, dauerMin, fRaw);
+    if (ber.gehoerteMinuten > 0 || info.spalten['Gehörte Minuten']) {
+      stelleSpalteSicher_(blatt, info, 'Gehörte Minuten');
+      zuSchreiben['Gehörte Minuten'] = ber.gehoerteMinuten;
+    }
+    if (ber.geleseneSeiten > 0 || info.spalten['Gelesene Seiten']) {
+      stelleSpalteSicher_(blatt, info, 'Gelesene Seiten');
+      zuSchreiben['Gelesene Seiten'] = ber.geleseneSeiten;
+    }
+  }
 
   schreibeFelder_(blatt, info, r, zuSchreiben);
   return { ok: true, jahr: String(jahr), zeile: r };
@@ -440,9 +480,9 @@ function schreibeFelder_(blatt, info, zeile, felder) {
       return;
     }
 
-    if (name === 'Seitenanzahl' || name === 'Bewertung') {
+    if (name === 'Seitenanzahl' || name === 'Bewertung' || name === 'Gehörte Minuten' || name === 'Gelesene Seiten') {
       const num = Number(wert);
-      if (isFinite(num) && num > 0) zelle.setValue(num);
+      if (isFinite(num) && num > 0) zelle.setValue(Math.round(num));
       else zelle.clearContent();
       return;
     }
@@ -459,6 +499,159 @@ function schreibeFelder_(blatt, info, zeile, felder) {
 }
 
 // ---------- Hilfsfunktionen ----------
+
+function stelleSpalteSicher_(blatt, info, name) {
+  if (info.spalten[name]) return info.spalten[name];
+  const neueSp = info.letzteSpalte + 1;
+  blatt.getRange(info.kopfZeile, info.letzteSpalte).copyFormatToRange(blatt, neueSp, neueSp, info.kopfZeile, info.kopfZeile);
+  blatt.getRange(info.kopfZeile, neueSp).setValue(name);
+  info.spalten[name] = neueSp;
+  info.letzteSpalte = neueSp;
+  return neueSp;
+}
+
+function berechneFortschrittZahlen_(format, status, seiten, dauerMin, fortschrittRaw) {
+  let obj = null;
+  if (fortschrittRaw) {
+    try {
+      obj = typeof fortschrittRaw === 'object' ? fortschrittRaw : JSON.parse(String(fortschrittRaw));
+    } catch (e) {}
+  }
+
+  let gehoerteMinuten = 0;
+  let geleseneSeiten = 0;
+
+  if (format === 'Hörbuch') {
+    if (status === 'Beendet') {
+      gehoerteMinuten = dauerMin || 0;
+    } else if (obj) {
+      const e = obj.einheit || 'kapitel';
+      const w = Math.max(0, Number(obj.wert) || 0);
+      const kap = Array.isArray(obj.kapitel) ? obj.kapitel : [];
+      if (e === 'kapitel') {
+        if (kap.length > 0) {
+          const n = Math.min(kap.length, Math.round(w));
+          let sek = 0;
+          for (let i = 0; i < n; i++) sek += Math.max(0, Number(kap[i] && kap[i].s) || 0);
+          gehoerteMinuten = Math.round(sek / 60);
+        } else {
+          const ges = Math.max(0, Number(obj.gesamtKapitel) || 0);
+          gehoerteMinuten = ges > 0 && dauerMin > 0 ? Math.round((w / ges) * dauerMin) : 0;
+        }
+      } else if (e === 'zeit') {
+        gehoerteMinuten = Math.round(w);
+      } else if (e === 'rest') {
+        gehoerteMinuten = dauerMin > 0 ? Math.max(0, Math.round(dauerMin - w)) : 0;
+      } else if (e === 'prozent') {
+        gehoerteMinuten = dauerMin > 0 ? Math.round((Math.min(100, w) / 100) * dauerMin) : 0;
+      }
+      if (dauerMin > 0) gehoerteMinuten = Math.min(dauerMin, Math.max(0, gehoerteMinuten));
+    }
+  } else {
+    if (status === 'Beendet') {
+      geleseneSeiten = seiten || 0;
+    } else if (obj) {
+      const e = obj.einheit || 'seite';
+      const w = Math.max(0, Number(obj.wert) || 0);
+      if (e === 'seite') {
+        geleseneSeiten = seiten > 0 ? Math.min(seiten, Math.round(w)) : Math.round(w);
+      } else {
+        const pct = Math.max(0, Math.min(100, Number(obj.prozent) || 0));
+        geleseneSeiten = seiten > 0 ? Math.round((pct / 100) * seiten) : 0;
+      }
+    }
+  }
+  return { gehoerteMinuten: gehoerteMinuten, geleseneSeiten: geleseneSeiten };
+}
+
+function sucheHoerbuchKapitel_(anfrage) {
+  const titel = String(anfrage.titel || '').replace(/\s*\(unabridged\)/ig, '').trim();
+  const autor = String(anfrage.autor || '').trim();
+  const reihe = String(anfrage.reihe || '').split('/')[0].trim();
+  const band = String(anfrage.band || '').trim();
+  const sprache = String(anfrage.sprache || '').toLowerCase();
+  const dauerMin = Number(anfrage.dauerMinuten) || 0;
+  const istEn = sprache.indexOf('engl') >= 0;
+  const region = istEn ? 'us' : 'de';
+  const host = istEn ? 'api.audible.com' : 'api.audible.de';
+  const zielSprache = istEn ? 'english' : 'german';
+
+  const queries = [];
+  if (titel) queries.push((titel + ' ' + autor).trim());
+  if (reihe && band) queries.push((reihe + ' ' + band + ' ' + autor).trim());
+  if (reihe) queries.push((reihe + ' ' + autor).trim());
+
+  const kandidaten = [];
+  const gesehen = {};
+
+  for (let q = 0; q < queries.length; q++) {
+    const url = 'https://' + host + '/1.0/catalog/products?keywords=' +
+      encodeURIComponent(queries[q]) + '&num_results=10&response_groups=product_attrs,contributors,series';
+    try {
+      const resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+      if (resp.getResponseCode() !== 200) continue;
+      const data = JSON.parse(resp.getContentText());
+      const prods = Array.isArray(data.products) ? data.products : [];
+      for (let i = 0; i < prods.length; i++) {
+        const p = prods[i];
+        if (!p || !p.asin || gesehen[p.asin]) continue;
+        gesehen[p.asin] = true;
+        let punkte = 0;
+        const pLang = String(p.language || '').toLowerCase();
+        if (pLang === zielSprache) punkte += 50;
+        else if (pLang && pLang !== zielSprache) punkte -= 30;
+
+        const pMin = Number(p.runtime_length_min) || 0;
+        if (dauerMin > 0 && pMin > 0) {
+          const diff = Math.abs(pMin - dauerMin);
+          if (diff <= 3) punkte += 120;
+          else if (diff <= 10) punkte += 80;
+          else if (diff <= 25) punkte += 30;
+          else punkte -= 40;
+        }
+
+        if (band && Array.isArray(p.series)) {
+          for (let s = 0; s < p.series.length; s++) {
+            if (String(p.series[s].sequence || '').trim() === band) punkte += 40;
+          }
+        }
+        if (autor && Array.isArray(p.authors)) {
+          const autorLow = autor.toLowerCase();
+          for (let a = 0; a < p.authors.length; a++) {
+            if (String(p.authors[a].name || '').toLowerCase().indexOf(autorLow) >= 0) punkte += 25;
+          }
+        }
+        kandidaten.push({ asin: p.asin, punkte: punkte, dauer: pMin });
+      }
+    } catch (e) {}
+    if (kandidaten.some(k => k.punkte >= 140)) break;
+  }
+
+  kandidaten.sort((a, b) => b.punkte - a.punkte);
+  const versuche = kandidaten.slice(0, 3);
+  for (let i = 0; i < versuche.length; i++) {
+    const asin = versuche[i].asin;
+    try {
+      const chapUrl = 'https://api.audnex.us/books/' + encodeURIComponent(asin) + '/chapters?region=' + region;
+      const r = UrlFetchApp.fetch(chapUrl, { muteHttpExceptions: true });
+      if (r.getResponseCode() !== 200) continue;
+      const ch = JSON.parse(r.getContentText());
+      if (Array.isArray(ch.chapters) && ch.chapters.length > 0) {
+        return {
+          ok: true,
+          asin: asin,
+          runtimeSec: Number(ch.runtimeLengthSec) || 0,
+          kapitel: ch.chapters.map(c => ({
+            t: String(c.title || '').trim() || 'Kapitel',
+            s: Math.max(0, Math.round((Number(c.lengthMs) || 0) / 1000)),
+          })),
+        };
+      }
+    } catch (e) {}
+  }
+
+  return { ok: true, kapitel: [], hinweis: 'Für dieses Hörbuch wurden bei Audible keine Kapitelzeiten gefunden.' };
+}
 
 function findeKopf_(blatt) {
   const maxZeilen = Math.min(10, Math.max(1, blatt.getLastRow()));

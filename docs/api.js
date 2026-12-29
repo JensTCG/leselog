@@ -38,6 +38,18 @@ export async function sendeAktion(cfg, nutzlast) {
   });
 }
 
+export async function sucheHoerbuchKapitel(cfg, buch) {
+  return sendeAktion(cfg, {
+    action: 'kapitelSuchen',
+    titel: buch?.titel || '',
+    autor: buch?.autor || '',
+    reihe: buch?.reihe || '',
+    band: buch?.band || '',
+    sprache: buch?.sprache || '',
+    dauerMinuten: Number(buch?.dauerMinuten) || 0,
+  });
+}
+
 // ---------- Buchsuche (Apple Books/Hörbücher, Google Books & Open Library) ----------
 
 const SPRACHEN = {

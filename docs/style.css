@@ -1842,6 +1842,71 @@ main {
   margin-bottom: 14px;
 }
 .ft-meta-zeile { margin-bottom: 14px; }
+.ft-kap-box {
+  margin-bottom: 12px;
+}
+.ft-kap-zeile {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ft-kap-status {
+  margin-top: 6px;
+}
+.ft-kap-details {
+  margin-top: 8px;
+  border: 2px solid var(--line);
+  background: var(--card);
+}
+.ft-kap-details summary {
+  padding: 8px 10px;
+  font: 700 12px var(--mono);
+  cursor: pointer;
+  user-select: none;
+}
+.ft-kap-liste {
+  max-height: 220px;
+  overflow-y: auto;
+  border-top: 1.5px solid var(--line);
+}
+.ft-kap-item {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  text-align: left;
+  padding: 7px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--ph);
+  background: transparent;
+  color: var(--ink);
+  font: 400 13px var(--mono);
+  cursor: pointer;
+}
+.ft-kap-item:last-child { border-bottom: 0; }
+.ft-kap-item.fertig {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.ft-kap-item.fertig .ft-kap-nr {
+  color: var(--accent);
+  font-weight: 700;
+}
+.ft-kap-nr {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.ft-kap-titel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ft-kap-dauer {
+  color: var(--muted);
+  font-size: 12px;
+}
 .ft-aktionen {
   display: flex;
   flex-direction: column;

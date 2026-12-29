@@ -2,13 +2,15 @@
 // Enthält absichtlich keine Tabellen-ID, Script-Adresse oder Schlüssel:
 // beides kommt per QR-Code aus der Tabelle („Leselog → Einrichten“) und bleibt nur auf diesem Gerät.
 
-import { URL_MUSTER, ladeDaten, sendeAktion, sucheBuecher, sucheCover, sucheCoverAuswahl, ergaenzeBuchinfos, normalisiereCoverUrl } from './api.js';
+import { URL_MUSTER, ladeDaten, sendeAktion, sucheHoerbuchKapitel, sucheBuecher, sucheCover, sucheCoverAuswahl, ergaenzeBuchinfos, normalisiereCoverUrl } from './api.js';
 import { renderStatistik } from './stats.js';
 import {
   buchFortschrittSchluessel,
   holeFortschritt,
   standardEinheit,
   berechneProzent,
+  berechneGehoerteMinuten,
+  berechneGeleseneSeiten,
   konvertiereWertBeiEinheitWechsel,
   formatiereFortschrittKurz,
   formatiereLogEintrag,
@@ -432,7 +434,7 @@ function render() {
 
   renderOben();
   if (tab === 'statistik') {
-    $('#inhalt').innerHTML = renderStatistik(daten?.buecher || [], filterJahr, { ziele, zielEditOffen });
+    $('#inhalt').innerHTML = renderStatistik(daten?.buecher || [], filterJahr, { ziele, zielEditOffen, lokalFortschritt });
   } else {
     renderBuecherListe();
   }
@@ -836,15 +838,54 @@ function renderDetailOverlay() {
 function oeffneFortschritt(b) {
   const aktuell = holeFortschritt(b, lokalFortschritt);
   const einheit = aktuell?.einheit || standardEinheit(b);
+  const kapitel = Array.isArray(aktuell?.kapitel) ? aktuell.kapitel : [];
   const draft = {
     einheit,
     wert: aktuell ? aktuell.wert : (einheit === 'rest' ? (b.dauerMinuten || dauerZuMin(b.dauer)) : 0),
-    gesamtKapitel: aktuell?.gesamtKapitel || 0,
+    gesamtKapitel: aktuell?.gesamtKapitel || kapitel.length || 0,
+    kapitel,
+    asin: aktuell?.asin || '',
+    kapitelLaedt: false,
+    kapitelStatus: '',
     gesamtSeiten: b.seiten || '',
     gesamtDauer: b.dauer ? b.dauer.slice(0, 5) : '',
     datum: heuteIso(),
   };
   oeffneOverlay({ typ: 'fortschritt', id: buchId(b), draft }, !overlay);
+}
+
+async function ladeHoerbuchKapitelImOverlay(b) {
+  if (!cfg?.url || !cfg?.key) {
+    overlay.draft.kapitelStatus = 'Bitte zuerst mit der Google-Tabelle verbinden.';
+    renderOverlay();
+    return;
+  }
+  overlay.draft.kapitelLaedt = true;
+  overlay.draft.kapitelStatus = '';
+  renderOverlay();
+  try {
+    const res = await sucheHoerbuchKapitel(cfg, b);
+    if (!overlay || overlay.typ !== 'fortschritt' || overlay.id !== buchId(b)) return;
+    if (Array.isArray(res.kapitel) && res.kapitel.length > 0) {
+      overlay.draft.kapitel = res.kapitel;
+      overlay.draft.gesamtKapitel = res.kapitel.length;
+      if (res.asin) overlay.draft.asin = res.asin;
+      if (!b.dauer && res.runtimeSec > 0) {
+        overlay.draft.gesamtDauer = minZuHm(Math.round(res.runtimeSec / 60));
+      }
+      overlay.draft.kapitelStatus = `${res.kapitel.length} Kapitel mit exakten Zeiten geladen ✓`;
+    } else {
+      overlay.draft.kapitelStatus = res.hinweis || 'Keine Kapitelzeiten bei Audible gefunden.';
+    }
+  } catch (err) {
+    if (!overlay || overlay.typ !== 'fortschritt' || overlay.id !== buchId(b)) return;
+    overlay.draft.kapitelStatus = err?.message || 'Kapitelzeiten konnten nicht geladen werden.';
+  } finally {
+    if (overlay && overlay.typ === 'fortschritt' && overlay.id === buchId(b)) {
+      overlay.draft.kapitelLaedt = false;
+      renderOverlay();
+    }
+  }
 }
 
 function renderFortschrittOverlay() {
@@ -893,7 +934,14 @@ async function speichereFortschritt(alsBeendet = false, event = null) {
   lokalFortschritt[buchFortschrittSchluessel(b)] = neuState;
   merke('fortschritt', lokalFortschritt);
 
-  const felder = { ...zusatzFelder, fortschritt: jsonStr };
+  const zielStatus = alsBeendet ? 'Beendet' : (b.status === 'Geplant' ? 'Am Lesen' : b.status);
+  const buchMitStatus = { ...b, status: zielStatus };
+  const felder = {
+    ...zusatzFelder,
+    fortschritt: jsonStr,
+    gehoerteMinuten: berechneGehoerteMinuten(buchMitStatus, neuState),
+    geleseneSeiten: berechneGeleseneSeiten(buchMitStatus, neuState),
+  };
   if (alsBeendet) {
     felder.status = 'Beendet';
     if (!b.enddatum) {
@@ -1627,6 +1675,17 @@ $('#dbody').addEventListener('click', e => {
     }
     if (e.target.closest('#btn-ft-heute')) {
       overlay.draft.datum = heuteIso();
+      renderOverlay();
+      return;
+    }
+    if (e.target.closest('#btn-ft-kapitel-laden')) {
+      ladeHoerbuchKapitelImOverlay(b);
+      return;
+    }
+    const kapBtn = e.target.closest('[data-ft-kap-idx]');
+    if (kapBtn) {
+      const idx = Math.max(0, Number(kapBtn.dataset.ftKapIdx) || 0);
+      overlay.draft.wert = idx;
       renderOverlay();
       return;
     }

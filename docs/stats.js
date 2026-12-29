@@ -1,5 +1,7 @@
 // Leselog – Jahresstatistik (passend zum Tabellenblatt „Zusammenfassung“ + Jahresziel & Monats-Details).
 
+import { holeFortschritt, berechneGehoerteMinuten, berechneGeleseneSeiten } from './fortschritt.js';
+
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const zahl = n => Number(n || 0).toLocaleString('de-DE');
 const dez = (n, stellen = 1) => Number(n || 0).toLocaleString('de-DE', { maximumFractionDigits: stellen });
@@ -14,7 +16,7 @@ const FORMATE = ['Buch Analog', 'Buch Digital', 'Hörbuch', 'Comic', 'Manga'];
 const MONATE = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
 
 export function renderStatistik(buecher, jahr, optionen = {}) {
-  const { ziele = {}, zielEditOffen = false } = optionen;
+  const { ziele = {}, zielEditOffen = false, lokalFortschritt = {} } = optionen;
   const liste = jahr === 'alle' ? buecher : buecher.filter(b => b.jahr === jahr);
   const beendet = liste.filter(b => b.status === 'Beendet');
   const amLesen = liste.filter(b => b.status === 'Am Lesen');
@@ -23,12 +25,21 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
   const maxFormat = Math.max(1, ...Object.values(nachFormat));
 
   const autoren = new Set(beendet.map(b => b.autor.trim()).filter(Boolean)).size;
-  const seitenBuecherManga = beendet
+  const seitenBeendet = beendet
     .filter(b => b.format !== 'Hörbuch')
     .reduce((s, b) => s + (b.seiten || 0), 0);
-  const hoerbuchMin = beendet
+  const seitenLaufend = amLesen
+    .filter(b => b.format !== 'Hörbuch')
+    .reduce((s, b) => s + berechneGeleseneSeiten(b, holeFortschritt(b, lokalFortschritt)), 0);
+  const seitenBuecherManga = seitenBeendet + seitenLaufend;
+
+  const hoerbuchMinBeendet = beendet
     .filter(b => b.format === 'Hörbuch')
     .reduce((s, b) => s + (b.dauerMinuten || 0), 0);
+  const hoerbuchMinLaufend = amLesen
+    .filter(b => b.format === 'Hörbuch')
+    .reduce((s, b) => s + berechneGehoerteMinuten(b, holeFortschritt(b, lokalFortschritt)), 0);
+  const hoerbuchMin = hoerbuchMinBeendet + hoerbuchMinLaufend;
   const hoerbuchStd = hoerbuchMin / 60;
 
   const bewertet = beendet.filter(b => b.bewertung > 0);
@@ -59,6 +70,18 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
         hoerMinProMonat[m - 1] += (b.dauerMinuten || 0);
       } else {
         seitenProMonat[m - 1] += (b.seiten || 0);
+      }
+    }
+  });
+  amLesen.forEach(b => {
+    const f = holeFortschritt(b, lokalFortschritt);
+    const letztesDatum = (f?.log?.length ? f.log[f.log.length - 1]?.d : '') || b.startdatum || '';
+    const m = letztesDatum ? Number(letztesDatum.slice(5, 7)) : 0;
+    if (m >= 1 && m <= 12) {
+      if (b.format === 'Hörbuch') {
+        hoerMinProMonat[m - 1] += berechneGehoerteMinuten(b, f);
+      } else {
+        seitenProMonat[m - 1] += berechneGeleseneSeiten(b, f);
       }
     }
   });
@@ -151,11 +174,11 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
       </div>
       <div class="kpi">
         <div class="kpi-wert">${zahl(seitenBuecherManga)}</div>
-        <div class="kpi-label">Seiten (Bücher, Comic &amp; Manga)</div>
+        <div class="kpi-label">Seiten${seitenLaufend > 0 ? ' (inkl. laufend)' : ' (Bücher, Comic &amp; Manga)'}</div>
       </div>
       <div class="kpi">
         <div class="kpi-wert">${dez(hoerbuchStd)} h</div>
-        <div class="kpi-label">Hörbücher (${zahl(hoerbuchMin)} Min.)</div>
+        <div class="kpi-label">Hörbücher (${zahl(hoerbuchMin)} Min.${hoerbuchMinLaufend > 0 ? ', inkl. laufend' : ''})</div>
       </div>
       <div class="kpi">
         <div class="kpi-wert">${zahl(autoren)}</div>
