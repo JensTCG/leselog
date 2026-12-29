@@ -1,13 +1,20 @@
-// Leselog – Jahresstatistik (passend zum Tabellenblatt „Zusammenfassung“).
+// Leselog – Jahresstatistik (passend zum Tabellenblatt „Zusammenfassung“ + Jahresziel & Monats-Details).
 
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const zahl = n => Number(n || 0).toLocaleString('de-DE');
 const dez = (n, stellen = 1) => Number(n || 0).toLocaleString('de-DE', { maximumFractionDigits: stellen });
+const kurzZahl = n => {
+  const v = Number(n || 0);
+  if (!v) return '';
+  if (v >= 1000) return (v / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + 'k';
+  return String(Math.round(v));
+};
 
 const FORMATE = ['Buch Analog', 'Buch Digital', 'Hörbuch', 'Comic', 'Manga'];
 const MONATE = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
 
-export function renderStatistik(buecher, jahr) {
+export function renderStatistik(buecher, jahr, optionen = {}) {
+  const { ziele = {}, zielEditOffen = false } = optionen;
   const liste = jahr === 'alle' ? buecher : buecher.filter(b => b.jahr === jahr);
   const beendet = liste.filter(b => b.status === 'Beendet');
   const amLesen = liste.filter(b => b.status === 'Am Lesen');
@@ -30,7 +37,7 @@ export function renderStatistik(buecher, jahr) {
     : 0;
 
   // Rekorde (analog zur Zusammenfassung)
-  const buecherMitSeiten = beendet.filter(b => b.seiten > 0 && b.format !== 'Manga' && b.format !== 'Comic');
+  const buecherMitSeiten = beendet.filter(b => b.seiten > 0 && b.format !== 'Manga' && b.format !== 'Comic' && b.format !== 'Hörbuch');
   const comicMitSeiten = beendet.filter(b => b.seiten > 0 && b.format === 'Comic');
   const mangaMitSeiten = beendet.filter(b => b.seiten > 0 && b.format === 'Manga');
   const laengstesBuch = buecherMitSeiten.reduce((a, b) => (!a || b.seiten > a.seiten ? b : a), null);
@@ -40,13 +47,26 @@ export function renderStatistik(buecher, jahr) {
   const laengsterManga = mangaMitSeiten.reduce((a, b) => (!a || b.seiten > a.seiten ? b : a), null);
   const kuerzesterManga = mangaMitSeiten.reduce((a, b) => (!a || b.seiten < a.seiten ? b : a), null);
 
-  // Monatsverteilung nach Enddatum
+  // Monatsverteilung nach Enddatum (Anzahl, Seiten, Hörminuten)
   const proMonat = Array(12).fill(0);
+  const seitenProMonat = Array(12).fill(0);
+  const hoerMinProMonat = Array(12).fill(0);
   beendet.forEach(b => {
     const m = b.enddatum ? Number(b.enddatum.slice(5, 7)) : 0;
-    if (m >= 1 && m <= 12) proMonat[m - 1]++;
+    if (m >= 1 && m <= 12) {
+      proMonat[m - 1]++;
+      if (b.format === 'Hörbuch') {
+        hoerMinProMonat[m - 1] += (b.dauerMinuten || 0);
+      } else {
+        seitenProMonat[m - 1] += (b.seiten || 0);
+      }
+    }
   });
   const maxMonat = Math.max(1, ...proMonat);
+  const maxSeitenMonat = Math.max(1, ...seitenProMonat);
+  const maxHoerMinMonat = Math.max(1, ...hoerMinProMonat);
+  const hatSeitenMonat = seitenProMonat.some(v => v > 0);
+  const hatHoerMonat = hoerMinProMonat.some(v => v > 0);
 
   // Top-Genres & Top-Autoren
   const zaehle = (arr) => {
@@ -62,14 +82,63 @@ export function renderStatistik(buecher, jahr) {
 
   const titel = jahr === 'alle' ? 'Alle Jahre' : 'Jahresübersicht ' + jahr;
 
+  // Jahresziel (nur für einzelnes Jahr)
+  const aktuellesZiel = jahr !== 'alle' ? Number(ziele[jahr] || 0) : 0;
+  const zielPct = aktuellesZiel > 0 ? Math.min(100, Math.round((beendet.length / aktuellesZiel) * 100)) : 0;
+  const zielRest = aktuellesZiel > 0 ? Math.max(0, aktuellesZiel - beendet.length) : 0;
+  const ringUmfang = 2 * Math.PI * 30;
+  const ringOffset = ringUmfang - (zielPct / 100) * ringUmfang;
+
+  const zielBoxHtml = jahr !== 'alle' ? `
+    <div class="stat-box ziel-box">
+      <div class="ziel-kopf">
+        <h3>Jahresziel ${esc(jahr)}</h3>
+        <button type="button" class="chip" id="btn-ziel-edit">${aktuellesZiel ? 'Ändern' : 'Ziel setzen'}</button>
+      </div>
+      ${zielEditOffen ? `
+        <form id="ziel-form" class="ziel-form">
+          <input id="ziel-input" type="number" inputmode="numeric" min="0" max="999" value="${esc(aktuellesZiel || '')}" placeholder="z. B. 30">
+          <button type="submit" class="chip aktiv">Speichern</button>
+          ${aktuellesZiel ? '<button type="button" class="chip" id="btn-ziel-weg">Löschen</button>' : ''}
+        </form>
+      ` : aktuellesZiel > 0 ? `
+        <div class="ziel-inhalt">
+          <div class="ziel-ring" aria-label="${zielPct} Prozent erreicht">
+            <svg viewBox="0 0 72 72">
+              <circle class="ziel-spur" cx="36" cy="36" r="30"></circle>
+              <circle class="ziel-wert" cx="36" cy="36" r="30" stroke-dasharray="${ringUmfang.toFixed(1)}" stroke-dashoffset="${ringOffset.toFixed(1)}"></circle>
+            </svg>
+            <span class="ziel-ring-txt">${zielPct}%</span>
+          </div>
+          <div class="ziel-text">
+            <div class="ziel-haupt"><strong>${zahl(beendet.length)}</strong> / ${zahl(aktuellesZiel)} Titel abgeschlossen</div>
+            <div class="klein">${zielRest > 0 ? `Noch ${zahl(zielRest)} ${zielRest === 1 ? 'Titel' : 'Titel'} bis zum Ziel` : 'Jahresziel erreicht! 🎉'}</div>
+          </div>
+        </div>
+      ` : `
+        <p class="klein" style="margin:0">Lege fest, wie viele Bücher, Hörbücher, Comics oder Manga du ${esc(jahr)} schaffen möchtest.</p>
+      `}
+    </div>
+  ` : '';
+
   if (!beendet.length && !amLesen.length) {
-    return `<div class="leer">
+    return `${zielBoxHtml}<div class="leer">
       <p><strong>${esc(titel)}</strong></p>
       <p class="klein">Noch keine beendeten Bücher in diesem Zeitraum.</p>
     </div>`;
   }
 
   return `
+    ${beendet.length ? `
+      <button type="button" class="wrapped-banner" id="btn-wrapped">
+        <div class="wrapped-banner-txt">
+          <span class="wrapped-kicker">LESELOG RÜCKBLICK</span>
+          <strong>${jahr === 'alle' ? 'Dein Gesamt-Rückblick' : 'Dein Lesejahr ' + esc(jahr)} ansehen &amp; teilen →</strong>
+        </div>
+        <span class="wrapped-badge">${zahl(beendet.length)} Titel</span>
+      </button>
+    ` : ''}
+
     <div class="abschnitt-kopf">
       <h2>${esc(titel)}</h2>
       <span class="klein">${amLesen.length ? amLesen.length + ' am Lesen / Hören' : ''}</span>
@@ -93,6 +162,8 @@ export function renderStatistik(buecher, jahr) {
         <div class="kpi-label">Eindeutige Autoren${schnitt ? ' · Ø ' + dez(schnitt) + ' ★' : ''}</div>
       </div>
     </div>
+
+    ${zielBoxHtml}
 
     <div class="stat-box">
       <h3>Nach Format (Beendet)</h3>
@@ -119,6 +190,39 @@ export function renderStatistik(buecher, jahr) {
         }).join('')}
       </div>
     </div>
+
+    ${hatSeitenMonat ? `
+      <div class="stat-box">
+        <h3>Seiten pro Monat <span class="klein">(${zahl(seitenBuecherManga)} S.)</span></h3>
+        <div class="monat-chart">
+          ${seitenProMonat.map((n, i) => {
+            const h = n ? Math.max(10, Math.round((n / maxSeitenMonat) * 68)) : 2;
+            return `<div class="monat-sp">
+              <span class="monat-zahl">${kurzZahl(n)}</span>
+              <div class="monat-bar ${n ? 'voll' : ''}" style="height:${h}px"></div>
+              <span class="monat-lbl">${MONATE[i]}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+    ` : ''}
+
+    ${hatHoerMonat ? `
+      <div class="stat-box">
+        <h3>Hörbuch-Stunden pro Monat <span class="klein">(${dez(hoerbuchStd)} h)</span></h3>
+        <div class="monat-chart">
+          ${hoerMinProMonat.map((min, i) => {
+            const std = min / 60;
+            const h = min ? Math.max(10, Math.round((min / maxHoerMinMonat) * 68)) : 2;
+            return `<div class="monat-sp">
+              <span class="monat-zahl">${min ? dez(std, 0) + 'h' : ''}</span>
+              <div class="monat-bar ${min ? 'voll' : ''}" style="height:${h}px"></div>
+              <span class="monat-lbl">${MONATE[i]}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+    ` : ''}
 
     <div class="stat-box">
       <h3>Rekorde (Seiten)</h3>

@@ -4,8 +4,21 @@
 
 import { URL_MUSTER, ladeDaten, sendeAktion, sucheBuecher, sucheCover, sucheCoverAuswahl, ergaenzeBuchinfos, normalisiereCoverUrl } from './api.js';
 import { renderStatistik } from './stats.js';
+import {
+  buchFortschrittSchluessel,
+  holeFortschritt,
+  standardEinheit,
+  berechneProzent,
+  konvertiereWertBeiEinheitWechsel,
+  formatiereFortschrittKurz,
+  formatiereLogEintrag,
+  erstelleAktualisiertenFortschritt,
+  renderFortschrittOverlayHtml,
+  hmZuMin,
+} from './fortschritt.js';
+import { oeffneWrapped } from './wrapped.js';
 
-const VERSION = '1.0';
+const VERSION = '1.1';
 const FORMATE = ['Buch Analog', 'Buch Digital', 'Hörbuch', 'Comic', 'Manga'];
 const STATI = ['Am Lesen', 'Beendet', 'Geplant', 'Abgebrochen'];
 const STATUS_LABEL = {
@@ -91,6 +104,9 @@ let warte = lese('warte') || [];
 let entwurf = lese('entwurf'); // ungespeichertes neues Buch
 let design = lese('design') || ''; // '', 'light', 'dark'
 let darstellung = lese('darstellung') || 'grid2'; // 'grid2', 'grid3', 'liste'
+let ziele = lese('ziele') || {}; // { '2027': 30, ... }
+let zielEditOffen = false;
+let lokalFortschritt = lese('fortschritt') || {}; // { 'jahr:titel': { einheit, wert, ... } }
 
 let tab = 'buecher'; // 'buecher' | 'statistik'
 let filterJahr = (daten?.jahre && daten.jahre[0]) || '2027';
@@ -413,7 +429,7 @@ function render() {
 
   renderOben();
   if (tab === 'statistik') {
-    $('#inhalt').innerHTML = renderStatistik(daten?.buecher || [], filterJahr);
+    $('#inhalt').innerHTML = renderStatistik(daten?.buecher || [], filterJahr, { ziele, zielEditOffen });
   } else {
     renderBuecherListe();
   }
@@ -434,9 +450,17 @@ function renderOben() {
   }
 
   const aktivFilter = (filterFormat !== 'alle' ? 1 : 0) + (sortierung !== 'neueste' ? 1 : 0);
-  const statusChips = ['alle', ...STATI].map(st =>
-    `<button class="chip ${filterStatus === st ? 'aktiv' : ''}" data-status="${esc(st)}">${st === 'alle' ? 'Alle' : esc(statusLabel(st))}</button>`
-  ).join('');
+  const jahrListe = (daten?.buecher || []).filter(b => filterJahr === 'alle' || b.jahr === filterJahr);
+  const statusZaehler = { alle: jahrListe.length };
+  STATI.forEach(st => { statusZaehler[st] = 0; });
+  jahrListe.forEach(b => {
+    if (b.status in statusZaehler) statusZaehler[b.status]++;
+  });
+  const statusChips = ['alle', ...STATI].map(st => {
+    const anz = statusZaehler[st] ?? 0;
+    const lbl = st === 'alle' ? 'Alle' : statusLabel(st);
+    return `<button class="chip ${filterStatus === st ? 'aktiv' : ''}" data-status="${esc(st)}">${esc(lbl)} <span class="chip-n">${anz}</span></button>`;
+  }).join('');
 
   $('#oben').innerHTML = `
     <div class="leiste">${jahrChips}${jahrChips ? '<span style="width:4px;flex-shrink:0"></span>' : ''}${statusChips}</div>
@@ -554,6 +578,32 @@ function renderBuchKarte(b) {
   </button>`;
 }
 
+function renderAktuellKarussell(aktivListe) {
+  return `<div class="aktuell-karussell">
+    ${aktivListe.map(b => {
+      const id = buchId(b);
+      const quadrat = b.format === 'Hörbuch' ? ' quadrat' : '';
+      const f = holeFortschritt(b, lokalFortschritt);
+      const kurz = formatiereFortschrittKurz(b, f);
+      return `<div class="aktuell-karte" data-oeffne="${esc(id)}" role="button" tabindex="0">
+        <div class="aktuell-cover${quadrat}">${renderBuchCover(b)}</div>
+        <div class="aktuell-body">
+          <div class="aktuell-titel">${esc(b.titel)}</div>
+          <div class="aktuell-autor">${esc(b.autor || '–')}</div>
+          <div class="aktuell-stand">
+            <span>${esc(kurz.text)}</span>
+            <strong>${kurz.prozent} %</strong>
+          </div>
+          <div class="ft-bar"><div class="ft-bar-fill" style="width:${kurz.prozent}%"></div></div>
+          <div class="aktuell-aktionen">
+            <button type="button" class="chip aktiv aktuell-upd-btn" data-update-fortschritt="${esc(id)}">Update</button>
+          </div>
+        </div>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
 function renderBuecherListe() {
   const liste = gefilterteBuecher();
   const entwurfHtml = entwurf && entwurf.titel !== undefined
@@ -579,19 +629,27 @@ function renderBuecherListe() {
 
   const wrapClass = darstellung === 'liste' ? 'liste' : darstellung === 'grid3' ? 'grid spalten-3' : 'grid';
 
-  // Wenn „Alle“ aktiv ist und es laufende Bücher gibt, diese oben hervorheben
+  // Wenn „Alle“ aktiv ist und es laufende Bücher gibt, diese oben als Fortschritts-Karussell hervorheben
   if (filterStatus === 'alle' && !suchtext) {
     const aktiv = liste.filter(b => b.status === 'Am Lesen');
     const rest = liste.filter(b => b.status !== 'Am Lesen');
     $('#inhalt').innerHTML = entwurfHtml +
       (aktiv.length ? `<section class="abschnitt">
         <div class="abschnitt-kopf"><h2>Aktuell am Lesen / Hören</h2><span class="klein">${aktiv.length}</span></div>
-        <div class="${wrapClass}">${aktiv.map(renderBuchKarte).join('')}</div>
+        ${renderAktuellKarussell(aktiv)}
       </section>` : '') +
       (rest.length ? `<section class="abschnitt">
         <div class="abschnitt-kopf"><h2>${aktiv.length ? 'Bibliothek' : 'Bücher'}</h2><span class="klein">${rest.length}</span></div>
         <div class="${wrapClass}">${rest.map(renderBuchKarte).join('')}</div>
       </section>` : '');
+    return;
+  }
+
+  if (filterStatus === 'Am Lesen' && !suchtext) {
+    $('#inhalt').innerHTML = entwurfHtml + `<section class="abschnitt">
+      <div class="abschnitt-kopf"><h2>${esc(statusLabel(filterStatus))}</h2><span class="klein">${liste.length}</span></div>
+      ${renderAktuellKarussell(liste)}
+    </section>`;
     return;
   }
 
@@ -678,6 +736,7 @@ function schliesseOverlay(ohneHistory = false) {
 function renderOverlay() {
   if (!overlay) return;
   if (overlay.typ === 'detail') return renderDetailOverlay();
+  if (overlay.typ === 'fortschritt') return renderFortschrittOverlay();
   if (overlay.typ === 'editor') return renderEditorOverlay();
   if (overlay.typ === 'einst') return renderEinstOverlay();
 }
@@ -723,6 +782,30 @@ function renderDetailOverlay() {
       </div>
     </div>
 
+    ${(() => {
+      const f = holeFortschritt(b, lokalFortschritt);
+      if (b.status !== 'Am Lesen' && !f) return '';
+      const kurz = formatiereFortschrittKurz(b, f);
+      const letzteLogs = Array.isArray(f?.log) ? f.log.slice(-3).reverse() : [];
+      return `<div class="stat-box detail-ft-box">
+        <div class="ziel-kopf">
+          <h3>Fortschritt (${kurz.prozent} %)</h3>
+          <button type="button" class="chip aktiv" id="btn-detail-fortschritt">Update</button>
+        </div>
+        <div class="aktuell-stand">
+          <span>${esc(kurz.text)}</span>
+          <strong>${kurz.prozent} %</strong>
+        </div>
+        <div class="ft-bar" style="margin-bottom:${letzteLogs.length ? '10px' : '0'}"><div class="ft-bar-fill" style="width:${kurz.prozent}%"></div></div>
+        ${letzteLogs.length ? `<div class="ft-log-mini">
+          ${letzteLogs.map(item => {
+            const lf = formatiereLogEintrag(item);
+            return `<div><span>${esc(lf.datum)}</span><span>${esc(lf.stand)}</span><strong>${esc(lf.deltaText)}</strong></div>`;
+          }).join('')}
+        </div>` : ''}
+      </div>`;
+    })()}
+
     <div class="feld">
       <label>Bewertung (1–5 Sterne)</label>
       <div class="sterne-wahl">
@@ -742,7 +825,86 @@ function renderDetailOverlay() {
 
   $('#btn-bearbeiten')?.addEventListener('click', () => oeffneEditor(b, false));
   $('#btn-bearbeiten-unten')?.addEventListener('click', () => oeffneEditor(b, false));
+  $('#btn-detail-fortschritt')?.addEventListener('click', () => oeffneFortschritt(b));
   bindeHalten($('#btn-loeschen'), () => loescheEintrag(b));
+}
+
+// ---------- Fortschritt-Overlay ----------
+function oeffneFortschritt(b) {
+  const aktuell = holeFortschritt(b, lokalFortschritt);
+  const einheit = aktuell?.einheit || standardEinheit(b);
+  const draft = {
+    einheit,
+    wert: aktuell ? aktuell.wert : (einheit === 'rest' ? (b.dauerMinuten || dauerZuMin(b.dauer)) : 0),
+    gesamtKapitel: aktuell?.gesamtKapitel || 0,
+    gesamtSeiten: b.seiten || '',
+    gesamtDauer: b.dauer ? b.dauer.slice(0, 5) : '',
+    datum: heuteIso(),
+  };
+  oeffneOverlay({ typ: 'fortschritt', id: buchId(b), draft }, !overlay);
+}
+
+function renderFortschrittOverlay() {
+  const b = findeBuch(overlay.id);
+  if (!b) return schliesseOverlay();
+  $('#dtitel').textContent = 'Fortschritt';
+  $('#daktion').innerHTML = '';
+  const state = holeFortschritt(b, lokalFortschritt);
+  $('#dbody').innerHTML = renderFortschrittOverlayHtml(b, state, overlay.draft, renderBuchCover(b, true));
+}
+
+async function speichereFortschritt(alsBeendet = false, event = null) {
+  const b = findeBuch(overlay.id);
+  if (!b) return;
+  const draft = overlay.draft;
+  const zusatzFelder = {};
+
+  if (draft.gesamtSeiten && !b.seiten) {
+    const s = Number(draft.gesamtSeiten) || 0;
+    if (s > 0) { b.seiten = s; zusatzFelder.seiten = s; }
+  }
+  if (draft.gesamtDauer && !b.dauer) {
+    const min = hmZuMin(draft.gesamtDauer);
+    if (min > 0) {
+      const h = String(Math.floor(min / 60)).padStart(2, '0');
+      const m = String(min % 60).padStart(2, '0');
+      b.dauer = `${h}:${m}:00`;
+      b.dauerMinuten = min;
+      zusatzFelder.dauer = b.dauer;
+    }
+  }
+
+  if (alsBeendet) {
+    if (draft.einheit === 'seite' && b.seiten > 0) draft.wert = b.seiten;
+    else if (draft.einheit === 'kapitel' && draft.gesamtKapitel > 0) draft.wert = draft.gesamtKapitel;
+    else if (draft.einheit === 'zeit' && (b.dauerMinuten || dauerZuMin(b.dauer)) > 0) draft.wert = b.dauerMinuten || dauerZuMin(b.dauer);
+    else if (draft.einheit === 'rest') draft.wert = 0;
+    else { draft.einheit = 'prozent'; draft.wert = 100; }
+  }
+
+  const altState = holeFortschritt(b, lokalFortschritt);
+  const neuState = erstelleAktualisiertenFortschritt(b, altState, draft, draft.datum || heuteIso());
+  if (alsBeendet) neuState.prozent = 100;
+
+  const jsonStr = JSON.stringify(neuState);
+  lokalFortschritt[buchFortschrittSchluessel(b)] = neuState;
+  merke('fortschritt', lokalFortschritt);
+
+  const felder = { ...zusatzFelder, fortschritt: jsonStr };
+  if (alsBeendet) {
+    felder.status = 'Beendet';
+    if (!b.enddatum) {
+      const d = draft.datum || heuteIso();
+      felder.enddatum = (b.startdatum && b.startdatum > d) ? b.startdatum : d;
+    }
+  } else if (b.status === 'Geplant') {
+    felder.status = 'Am Lesen';
+    if (!b.startdatum) felder.startdatum = draft.datum || heuteIso();
+  }
+
+  schliesseOverlay();
+  await quickUpdate(b, felder, event);
+  if (!alsBeendet && event) funken(event.clientX, event.clientY);
 }
 
 async function quickUpdate(b, felder, event) {
@@ -1359,11 +1521,52 @@ $('#oben').addEventListener('change', e => {
 });
 
 $('#inhalt').addEventListener('click', e => {
+  const updBtn = e.target.closest('[data-update-fortschritt]');
+  if (updBtn) {
+    e.stopPropagation();
+    const b = findeBuch(updBtn.dataset.updateFortschritt);
+    if (b) oeffneFortschritt(b);
+    return;
+  }
   const karte = e.target.closest('[data-oeffne]');
   if (karte) { oeffneOverlay({ typ: 'detail', id: karte.dataset.oeffne }); return; }
   if (e.target.closest('#btn-erstes-neu')) { oeffneEditor(null, true); return; }
   if (e.target.closest('#btn-entwurf-weiter') && entwurf) { oeffneEditor(entwurf, true); return; }
-  if (e.target.closest('#btn-entwurf-weg')) { entwurf = null; entferne('entwurf'); render(); }
+  if (e.target.closest('#btn-entwurf-weg')) { entwurf = null; entferne('entwurf'); render(); return; }
+  if (e.target.closest('#btn-wrapped')) {
+    oeffneWrapped(daten?.buecher || [], filterJahr, lokalFortschritt);
+    return;
+  }
+  if (e.target.closest('#btn-ziel-edit')) {
+    zielEditOffen = !zielEditOffen;
+    render();
+    if (zielEditOffen) $('#ziel-input')?.focus();
+    return;
+  }
+  if (e.target.closest('#btn-ziel-weg')) {
+    delete ziele[filterJahr];
+    merke('ziele', ziele);
+    zielEditOffen = false;
+    render();
+    zeigeMeldung('Jahresziel entfernt.');
+  }
+});
+
+$('#inhalt').addEventListener('submit', e => {
+  if (e.target.id === 'ziel-form') {
+    e.preventDefault();
+    const val = Math.max(0, Math.round(Number($('#ziel-input')?.value) || 0));
+    if (val > 0) {
+      ziele[filterJahr] = val;
+      zeigeMeldung(`Jahresziel ${filterJahr}: ${val} Titel gespeichert ✓`);
+    } else {
+      delete ziele[filterJahr];
+      zeigeMeldung('Jahresziel entfernt.');
+    }
+    merke('ziele', ziele);
+    zielEditOffen = false;
+    render();
+  }
 });
 
 $('#dbody').addEventListener('click', e => {
@@ -1390,6 +1593,61 @@ $('#dbody').addEventListener('click', e => {
     if (!b) return;
     quickUpdate(b, { bewertung: Number(qst.dataset.quickStern) }, e);
     return;
+  }
+
+  // Fortschritt-Overlay: Einheit, Stepper, Heute, Speichern, Beenden, Log löschen
+  if (overlay.typ === 'fortschritt') {
+    const b = findeBuch(overlay.id);
+    if (!b) return;
+    const eh = e.target.closest('[data-ft-einheit]');
+    if (eh) {
+      const neuE = eh.dataset.ftEinheit;
+      if (neuE !== overlay.draft.einheit) {
+        overlay.draft.wert = konvertiereWertBeiEinheitWechsel(b, overlay.draft, neuE);
+        overlay.draft.einheit = neuE;
+        renderOverlay();
+      }
+      return;
+    }
+    const stp = e.target.closest('[data-ft-step]');
+    if (stp) {
+      const diff = Number(stp.dataset.ftStep) || 0;
+      let neu = Math.max(0, (Number(overlay.draft.wert) || 0) + diff);
+      if (overlay.draft.einheit === 'prozent') neu = Math.min(100, neu);
+      if (overlay.draft.einheit === 'seite' && b.seiten > 0) neu = Math.min(b.seiten, neu);
+      if (overlay.draft.einheit === 'kapitel' && overlay.draft.gesamtKapitel > 0) neu = Math.min(overlay.draft.gesamtKapitel, neu);
+      const dauerMin = b.dauerMinuten || dauerZuMin(b.dauer);
+      if ((overlay.draft.einheit === 'zeit' || overlay.draft.einheit === 'rest') && dauerMin > 0) neu = Math.min(dauerMin, neu);
+      overlay.draft.wert = neu;
+      renderOverlay();
+      return;
+    }
+    if (e.target.closest('#btn-ft-heute')) {
+      overlay.draft.datum = heuteIso();
+      renderOverlay();
+      return;
+    }
+    if (e.target.closest('#btn-ft-speichern')) {
+      speichereFortschritt(false, e);
+      return;
+    }
+    if (e.target.closest('#btn-ft-beenden')) {
+      speichereFortschritt(true, e);
+      return;
+    }
+    const delLog = e.target.closest('[data-ft-del-log]');
+    if (delLog) {
+      const idx = Number(delLog.dataset.ftDelLog);
+      const st = holeFortschritt(b, lokalFortschritt);
+      if (st && Array.isArray(st.log) && idx >= 0 && idx < st.log.length) {
+        st.log.splice(idx, 1);
+        st.aktualisiert = new Date().toISOString();
+        lokalFortschritt[buchFortschrittSchluessel(b)] = st;
+        merke('fortschritt', lokalFortschritt);
+        quickUpdate(b, { fortschritt: JSON.stringify(st) });
+      }
+      return;
+    }
   }
 
   // Editor: Format, Status, Sterne, Heute, Buchsuche, Treffer, Cover, Vorschlag
@@ -1502,6 +1760,37 @@ $('#dbody').addEventListener('click', e => {
 });
 
 $('#dbody').addEventListener('input', e => {
+  if (overlay?.typ === 'fortschritt') {
+    const b = findeBuch(overlay.id);
+    if (!b) return;
+    const t = e.target;
+    if (t.id === 'ft-wert-input') {
+      if (overlay.draft.einheit === 'zeit' || overlay.draft.einheit === 'rest') {
+        overlay.draft.wert = hmZuMin(t.value);
+      } else {
+        overlay.draft.wert = Math.max(0, Number(t.value) || 0);
+      }
+      const pct = berechneProzent(b, overlay.draft);
+      const fill = $('#dbody .ft-bar-fill');
+      const pctEl = $('#dbody .ft-pct');
+      if (fill) fill.style.width = pct + '%';
+      if (pctEl) pctEl.textContent = pct + ' %';
+    } else if (t.id === 'ft-gesamt-kap') {
+      overlay.draft.gesamtKapitel = Math.max(0, Number(t.value) || 0);
+      const pct = berechneProzent(b, overlay.draft);
+      const fill = $('#dbody .ft-bar-fill');
+      const pctEl = $('#dbody .ft-pct');
+      if (fill) fill.style.width = pct + '%';
+      if (pctEl) pctEl.textContent = pct + ' %';
+    } else if (t.id === 'ft-gesamt-seiten') {
+      overlay.draft.gesamtSeiten = t.value;
+    } else if (t.id === 'ft-gesamt-dauer') {
+      overlay.draft.gesamtDauer = t.value;
+    } else if (t.id === 'ft-datum') {
+      overlay.draft.datum = t.value;
+    }
+    return;
+  }
   if (overlay?.typ !== 'editor') return;
   const t = e.target;
   if (t.name && t.name in overlay.buch) {
@@ -1558,7 +1847,7 @@ document.addEventListener('load', e => {
   if (!img.dataset?.coverId && !img.dataset?.coverFormat) return;
   if (!img.naturalWidth || !img.naturalHeight) return;
   const istQuadrat = (img.naturalWidth / img.naturalHeight) >= 0.85;
-  const rahmen = img.closest('.cover-box, .detail-cover, .liste-thumb') || img;
+  const rahmen = img.closest('.cover-box, .detail-cover, .liste-thumb, .aktuell-cover, .ft-thumb') || img;
   rahmen.classList.toggle('quadrat', istQuadrat);
 }, true);
 

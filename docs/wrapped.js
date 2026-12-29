@@ -1,0 +1,765 @@
+// Leselog – Jahresrückblick („Wrapped“) mit Story-Folien, Bild-Export (PNG) & Teilen.
+
+import { normalisiereCoverUrl } from './api.js';
+import { holeFortschritt } from './fortschritt.js';
+
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const zahl = n => Number(n || 0).toLocaleString('de-DE');
+const dez = (n, stellen = 1) => Number(n || 0).toLocaleString('de-DE', { maximumFractionDigits: stellen });
+
+const MONAT_KURZ = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+const MONAT_LANG = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const MONAT_BUCH = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+
+let aktiverContainer = null;
+let keyHandler = null;
+
+function berechneDaten(alleBuecher, jahr, lokalFortschritt) {
+  const liste = jahr === 'alle' ? alleBuecher : alleBuecher.filter(b => b.jahr === jahr);
+  const beendet = liste.filter(b => b.status === 'Beendet');
+  const angefangen = liste.filter(b => b.status === 'Am Lesen');
+
+  const seiten = beendet
+    .filter(b => b.format !== 'Hörbuch')
+    .reduce((s, b) => s + (b.seiten || 0), 0);
+  const blaetter = Math.round(seiten / 2);
+  const stapelCm = Math.max(1, Math.round(blaetter * 0.01 * 10) / 10);
+
+  const hoerMin = beendet
+    .filter(b => b.format === 'Hörbuch')
+    .reduce((s, b) => s + (b.dauerMinuten || 0), 0);
+  const hoerStd = hoerMin / 60;
+
+  // Monate (nach Enddatum)
+  const monateBuecher = Array.from({ length: 12 }, () => []);
+  const monateSeiten = Array(12).fill(0);
+  const monateMin = Array(12).fill(0);
+  beendet.forEach(b => {
+    const m = b.enddatum ? Number(b.enddatum.slice(5, 7)) : 0;
+    if (m >= 1 && m <= 12) {
+      monateBuecher[m - 1].push(b);
+      if (b.format === 'Hörbuch') monateMin[m - 1] += (b.dauerMinuten || 0);
+      else monateSeiten[m - 1] += (b.seiten || 0);
+    }
+  });
+
+  // Stärkster Monat (nach Anzahl beendeter Bücher, bei Gleichstand nach Seiten + Hörminuten)
+  let besterMonatIdx = -1;
+  let besterScore = -1;
+  for (let i = 0; i < 12; i++) {
+    const n = monateBuecher[i].length;
+    if (!n) continue;
+    const score = n * 100000 + monateSeiten[i] + monateMin[i];
+    if (score > besterScore) {
+      besterScore = score;
+      besterMonatIdx = i;
+    }
+  }
+
+  // Genres
+  const genreMap = new Map();
+  beendet.forEach(b => {
+    const teile = String(b.genre || '').split('/').map(s => s.trim()).filter(Boolean);
+    teile.forEach(g => {
+      if (!genreMap.has(g)) genreMap.set(g, []);
+      genreMap.get(g).push(b);
+    });
+  });
+  const topGenres = [...genreMap.entries()]
+    .map(([name, items]) => ({ name, anzahl: items.length, items }))
+    .sort((a, b) => b.anzahl - a.anzahl);
+  const gesamtGenreTreffer = topGenres.reduce((s, g) => s + g.anzahl, 0) || 1;
+
+  // Autoren
+  const autorMap = new Map();
+  beendet.forEach(b => {
+    const a = String(b.autor || '').trim();
+    if (!a) return;
+    if (!autorMap.has(a)) autorMap.set(a, []);
+    autorMap.get(a).push(b);
+  });
+  const topAutoren = [...autorMap.entries()]
+    .map(([name, items]) => {
+      const bew = items.filter(x => x.bewertung > 0);
+      const schnitt = bew.length ? bew.reduce((s, x) => s + x.bewertung, 0) / bew.length : 0;
+      return { name, anzahl: items.length, items, schnitt };
+    })
+    .sort((a, b) => b.anzahl - a.anzahl || b.schnitt - a.schnitt);
+
+  // Bewertungsschnitt
+  const bewertet = beendet.filter(b => b.bewertung > 0);
+  const schnitt = bewertet.length
+    ? bewertet.reduce((s, b) => s + b.bewertung, 0) / bewertet.length
+    : 0;
+
+  // Aktive Lesetage aus Start-/Enddaten + Fortschritts-Logbuch
+  const tageSet = new Set();
+  liste.forEach(b => {
+    if (b.startdatum) tageSet.add(b.startdatum);
+    if (b.enddatum) tageSet.add(b.enddatum);
+    const f = holeFortschritt(b, lokalFortschritt);
+    if (f?.log?.length) {
+      f.log.forEach(e => {
+        if (e.d && (jahr === 'alle' || e.d.startsWith(jahr))) tageSet.add(e.d);
+      });
+    }
+  });
+
+  // Top-Cover für Zusammenfassung (beste Bewertung zuerst, dann neueste)
+  const topCoverBuecher = beendet
+    .slice()
+    .sort((a, b) => (b.bewertung || 0) - (a.bewertung || 0) || (b.enddatum || '').localeCompare(a.enddatum || ''))
+    .slice(0, 3);
+
+  return {
+    jahr,
+    jahrTitel: jahr === 'alle' ? 'ALLE JAHRE' : String(jahr),
+    beendet,
+    angefangen,
+    seiten,
+    blaetter,
+    stapelCm,
+    hoerMin,
+    hoerStd,
+    monateBuecher,
+    monateSeiten,
+    monateMin,
+    besterMonatIdx,
+    topGenres,
+    gesamtGenreTreffer,
+    topAutoren,
+    schnitt,
+    lesetage: tageSet.size,
+    topCoverBuecher,
+  };
+}
+
+function miniCoverHtml(b, klasse = '') {
+  const url = normalisiereCoverUrl(b.cover);
+  const q = b.format === 'Hörbuch' ? ' quadrat' : '';
+  if (url) {
+    return `<div class="wr-cover${q} ${klasse}"><img src="${esc(url)}" alt="${esc(b.titel)}" referrerpolicy="no-referrer"></div>`;
+  }
+  return `<div class="wr-cover wr-cover-ph${q} ${klasse}"><span>${esc(b.titel)}</span></div>`;
+}
+
+function baueFolien(d) {
+  const folien = [];
+
+  // 1. Intro
+  folien.push({
+    id: 'intro',
+    stil: 'wr-s-intro',
+    render: () => `
+      <div class="wr-collage">
+        ${d.beendet.slice(0, 12).map(b => miniCoverHtml(b, 'wr-col-item')).join('')}
+      </div>
+      <div class="wr-intro-text">
+        <div class="wr-brand">LESELOG</div>
+        <div class="wr-big-title">RÜCKBLICK<br>${esc(d.jahrTitel)}</div>
+        <p class="wr-sub">${zahl(d.beendet.length)} beendete Titel${d.angefangen.length ? ` · ${zahl(d.angefangen.length)} aktuell aktiv` : ''}</p>
+      </div>
+    `,
+  });
+
+  // 2. Seiten gelesen
+  if (d.seiten > 0) {
+    const striche = Math.min(28, Math.max(8, Math.round(d.seiten / 250)));
+    folien.push({
+      id: 'seiten',
+      stil: 'wr-s-seiten',
+      render: () => `
+        <div class="wr-kicker">LESELEISTUNG</div>
+        <div class="wr-stat-num">${zahl(d.seiten)}</div>
+        <div class="wr-stat-lbl">Seiten gelesen.</div>
+        <div class="wr-stapel-wrap">
+          <div class="wr-lineal"><span>${dez(d.stapelCm)} cm</span></div>
+          <div class="wr-stapel">
+            ${Array.from({ length: striche }, () => '<div class="wr-blatt"></div>').join('')}
+          </div>
+        </div>
+        <p class="wr-sub">Das sind rund <strong>${zahl(d.blaetter)} Blätter</strong> übereinander gestapelt (ca. ${dez(d.stapelCm)} cm hoch).</p>
+      `,
+    });
+  }
+
+  // 3. Hörbücher gehört
+  if (d.hoerMin > 0) {
+    folien.push({
+      id: 'hoerbuch',
+      stil: 'wr-s-audio',
+      render: () => `
+        <div class="wr-kicker">AUF DIE OHREN</div>
+        <div class="wr-stat-num">${dez(d.hoerStd)} Std.</div>
+        <div class="wr-stat-lbl">Hörbuch gehört.</div>
+        <div class="wr-wellen" aria-hidden="true">
+          <div class="wr-ring r1"></div>
+          <div class="wr-ring r2"></div>
+          <div class="wr-ring r3"></div>
+          <div class="wr-kopfhoerer">🎧</div>
+        </div>
+        <p class="wr-sub">Insgesamt <strong>${zahl(d.hoerMin)} Minuten</strong> – das sind ${dez(d.hoerStd / 24, 1)} volle Tage am Stück.</p>
+      `,
+    });
+  }
+
+  // 4. Alle beendeten Titel (Cover-Wand)
+  folien.push({
+    id: 'buecher',
+    stil: 'wr-s-buecher',
+    teilbar: 'alle',
+    render: () => `
+      <div class="wr-kicker">DEINE BIBLIOTHEK</div>
+      <div class="wr-stat-num">${zahl(d.beendet.length)}</div>
+      <div class="wr-stat-lbl">Titel beendet.</div>
+      <p class="wr-sub">${d.jahr !== 'alle' ? `Im Schnitt ${dez(d.beendet.length / 12, 1)} Titel pro Monat.` : 'Alle abgeschlossenen Einträge im Überblick.'}</p>
+      <div class="wr-grid">
+        ${d.beendet.slice(0, 30).map(b => miniCoverHtml(b)).join('')}
+      </div>
+      ${d.beendet.length > 30 ? `<p class="wr-sub">+ ${d.beendet.length - 30} weitere Titel</p>` : ''}
+    `,
+  });
+
+  // 5. Stärkster Monat
+  if (d.besterMonatIdx >= 0) {
+    const m = d.besterMonatIdx;
+    const items = d.monateBuecher[m];
+    const maxM = Math.max(1, ...d.monateBuecher.map(arr => arr.length));
+    const details = [];
+    if (d.monateSeiten[m] > 0) details.push(`${zahl(d.monateSeiten[m])} Seiten`);
+    if (d.monateMin[m] > 0) details.push(`${dez(d.monateMin[m] / 60)} Std. Hörbuch`);
+    details.push(`${items.length} ${items.length === 1 ? 'Titel' : 'Titel'}`);
+
+    folien.push({
+      id: 'monat-top',
+      stil: 'wr-s-monat',
+      render: () => `
+        <div class="wr-kicker">DEIN STÄRKSTER MONAT</div>
+        <div class="wr-big-title">${MONAT_LANG[m]}</div>
+        <p class="wr-sub">${details.join(' · ')}</p>
+        <div class="wr-grid wr-grid-4">
+          ${items.slice(0, 8).map(b => miniCoverHtml(b)).join('')}
+        </div>
+        <div class="wr-mini-bars">
+          ${d.monateBuecher.map((arr, i) => {
+            const h = arr.length ? Math.max(12, Math.round((arr.length / maxM) * 60)) : 6;
+            return `<div class="wr-mb-col ${i === m ? 'aktiv' : ''}">
+              <div class="wr-mb-bar" style="height:${h}px"></div>
+              <span>${MONAT_BUCH[i]}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      `,
+    });
+  }
+
+  // 6. Dein Jahr Monat für Monat
+  if (d.monateBuecher.some(arr => arr.length > 0)) {
+    folien.push({
+      id: 'monate',
+      stil: 'wr-s-timeline',
+      teilbar: 'monate',
+      render: () => `
+        <div class="wr-kicker">MONAT FÜR MONAT</div>
+        <div class="wr-med-title">Dein Jahr in Covern</div>
+        <div class="wr-timeline">
+          ${MONAT_KURZ.map((name, i) => `
+            <div class="wr-tl-row">
+              <span class="wr-tl-lbl">${name}</span>
+              <div class="wr-tl-covers">
+                ${d.monateBuecher[i].slice(0, 10).map(b => miniCoverHtml(b, 'wr-tl-item')).join('')}
+                ${d.monateBuecher[i].length > 10 ? `<span class="wr-tl-more">+${d.monateBuecher[i].length - 10}</span>` : ''}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `,
+    });
+  }
+
+  // 7. Lieblingsgenre
+  if (d.topGenres.length > 0) {
+    const top = d.topGenres[0];
+    folien.push({
+      id: 'genre',
+      stil: 'wr-s-genre',
+      render: () => `
+        <div class="wr-kicker">DEIN LIEBLINGSGENRE</div>
+        <div class="wr-big-title">${esc(top.name)}</div>
+        <div class="wr-genre-bars">
+          ${d.topGenres.slice(0, 4).map((g, i) => {
+            const pct = Math.round((g.anzahl / d.gesamtGenreTreffer) * 100);
+            return `<div class="wr-gb-row ${i === 0 ? 'top' : ''}">
+              <div class="wr-gb-head"><span>${esc(g.name)}</span><strong>${pct} %</strong></div>
+              <div class="wr-gb-track"><div class="wr-gb-fill" style="width:${Math.max(8, pct)}%"></div></div>
+            </div>`;
+          }).join('')}
+        </div>
+        <div class="wr-grid wr-grid-5">
+          ${top.items.slice(0, 10).map(b => miniCoverHtml(b)).join('')}
+        </div>
+      `,
+    });
+  }
+
+  // 8. Meistgelesener Autor
+  if (d.topAutoren.length > 0) {
+    const topA = d.topAutoren[0];
+    folien.push({
+      id: 'autor',
+      stil: 'wr-s-autor',
+      render: () => `
+        <div class="wr-kicker">AM MEISTEN GELESEN VON</div>
+        <div class="wr-big-title">${esc(topA.name)}</div>
+        <div class="wr-grid wr-grid-4">
+          ${topA.items.slice(0, 8).map(b => miniCoverHtml(b)).join('')}
+        </div>
+        <div class="wr-stat-num">${zahl(topA.anzahl)} ${topA.anzahl === 1 ? 'Titel' : 'Titel'}</div>
+        ${topA.schnitt ? `<p class="wr-sub">Im Schnitt <strong>${dez(topA.schnitt)} ★</strong> von dir.</p>` : ''}
+      `,
+    });
+  }
+
+  // 9. Abschluss-Übersichtskarte
+  folien.push({
+    id: 'summary',
+    stil: 'wr-s-summary',
+    teilbar: 'summary',
+    render: () => `
+      <div class="wr-sum-card">
+        <div class="wr-sum-head">
+          <div>
+            <div class="wr-brand">LESELOG</div>
+            <div class="wr-sum-title">RÜCKBLICK ${esc(d.jahrTitel)}</div>
+          </div>
+          <div class="wr-sum-covers">
+            ${d.topCoverBuecher.map(b => miniCoverHtml(b, 'wr-sum-c')).join('')}
+          </div>
+        </div>
+        <div class="wr-sum-big"><strong>${zahl(d.beendet.length)}</strong> Titel beendet</div>
+        <div class="wr-sum-grid">
+          ${d.topGenres[0] ? `<div><strong>${esc(d.topGenres[0].name)}</strong><span>Top-Genre</span></div>` : ''}
+          ${d.seiten > 0 ? `<div><strong>${zahl(d.seiten)}</strong><span>Seiten gelesen</span></div>` : ''}
+          ${d.besterMonatIdx >= 0 ? `<div><strong>${MONAT_LANG[d.besterMonatIdx]}</strong><span>Stärkster Monat</span></div>` : ''}
+          ${d.hoerMin > 0 ? `<div><strong>${dez(d.hoerStd)} Std.</strong><span>Hörbuch gehört</span></div>` : ''}
+        </div>
+        <div class="wr-sum-rows">
+          ${d.topAutoren[0] ? `<div><span>Autor des Jahres</span><strong>${esc(d.topAutoren[0].name)}</strong></div>` : ''}
+          ${d.schnitt ? `<div><span>Ø Bewertung</span><strong>${dez(d.schnitt)} ★</strong></div>` : ''}
+          ${d.lesetage ? `<div><span>Erfasste Lesetage</span><strong>${zahl(d.lesetage)} Tage</strong></div>` : ''}
+        </div>
+      </div>
+    `,
+  });
+
+  return folien;
+}
+
+// ---------- Bild-Export & Teilen (HTML5 Canvas) ----------
+
+function ladeBildCors(url) {
+  return new Promise(resolve => {
+    if (!url) return resolve(null);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    const timer = setTimeout(() => resolve(null), 3500);
+    img.onload = () => { clearTimeout(timer); resolve(img); };
+    img.onerror = () => { clearTimeout(timer); resolve(null); };
+    img.src = url;
+  });
+}
+
+function rundeEcken(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function zeichneCover(ctx, img, buch, x, y, w, h, radius = 8) {
+  ctx.save();
+  rundeEcken(ctx, x, y, w, h, radius);
+  ctx.clip();
+  if (img && img.naturalWidth > 0) {
+    const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+    const dw = img.naturalWidth * scale;
+    const dh = img.naturalHeight * scale;
+    ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  } else {
+    ctx.fillStyle = '#242A24';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+    ctx.fillStyle = '#FAF6EC';
+    ctx.font = `700 ${Math.max(10, Math.round(w * 0.13))}px sans-serif`;
+    const titel = String(buch?.titel || '').slice(0, 26);
+    ctx.fillText(titel.slice(0, 12), x + 6, y + h * 0.42, w - 12);
+    if (titel.length > 12) ctx.fillText(titel.slice(12, 24), x + 6, y + h * 0.58, w - 12);
+  }
+  ctx.restore();
+}
+
+async function zeichneExportCanvas(canvas, d, modus, format) {
+  const istStory = format === 'vollbild';
+  const W = 1080;
+  const H = istStory ? 1920 : 1260;
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+
+  // Hintergrund-Gradient (edles Dunkelgrün / Papier-Kontrast)
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  if (modus === 'summary') {
+    bg.addColorStop(0, '#1D3324');
+    bg.addColorStop(1, '#2E4C38');
+  } else {
+    bg.addColorStop(0, '#F3F0E8');
+    bg.addColorStop(1, '#E7E2D5');
+  }
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  const hell = modus !== 'summary';
+  const textFarbe = hell ? '#111111' : '#FAF6EC';
+  const mutedFarbe = hell ? '#555555' : 'rgba(250,246,236,0.72)';
+  const akzent = hell ? '#D7372B' : '#B7E4C7';
+
+  // Cover vorladen (nur die tatsächlich benötigten)
+  const benoetigte = modus === 'summary'
+    ? d.topCoverBuecher
+    : modus === 'alle'
+      ? d.beendet.slice(0, 25)
+      : d.monateBuecher.flatMap(arr => arr.slice(0, 8));
+  const einzigUrls = [...new Set(benoetigte.map(b => normalisiereCoverUrl(b.cover)).filter(Boolean))];
+  const geladen = await Promise.all(einzigUrls.map(async u => [u, await ladeBildCors(u)]));
+  const bilder = new Map(geladen);
+
+  const pad = 76;
+  const kopfY = istStory ? 170 : 96;
+
+  // Kopfzeile
+  ctx.fillStyle = akzent;
+  ctx.font = '700 28px monospace';
+  ctx.fillText(`LESELOG RÜCKBLICK ${d.jahrTitel}`, pad, kopfY);
+
+  if (modus === 'summary') {
+    // Top 3 Cover oben rechts
+    const cW = 128;
+    const cH = 188;
+    d.topCoverBuecher.forEach((b, i) => {
+      const cx = W - pad - (d.topCoverBuecher.length - i) * (cW + 14) + 14;
+      const cy = kopfY - 26;
+      zeichneCover(ctx, bilder.get(normalisiereCoverUrl(b.cover)), b, cx, cy, cW, cH, 10);
+    });
+
+    let y = kopfY + 130;
+    ctx.fillStyle = textFarbe;
+    ctx.font = '800 92px sans-serif';
+    ctx.fillText(String(d.beendet.length), pad, y);
+    ctx.font = '600 44px sans-serif';
+    ctx.fillStyle = mutedFarbe;
+    ctx.fillText('Titel beendet', pad + ctx.measureText(String(d.beendet.length)).width + 24, y - 10);
+
+    y += 56;
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(pad, y);
+    ctx.lineTo(W - pad, y);
+    ctx.stroke();
+
+    // 2x2 Metriken
+    const kacheln = [
+      d.topGenres[0] ? [d.topGenres[0].name, 'Top-Genre'] : null,
+      d.seiten > 0 ? [zahl(d.seiten), 'Seiten gelesen'] : null,
+      d.besterMonatIdx >= 0 ? [MONAT_LANG[d.besterMonatIdx], 'Stärkster Monat'] : null,
+      d.hoerMin > 0 ? [`${dez(d.hoerStd)} Std.`, 'Hörbuch gehört'] : null,
+    ].filter(Boolean);
+
+    y += 88;
+    kacheln.forEach(([val, lbl], idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const kx = pad + col * 470;
+      const ky = y + row * 160;
+      ctx.fillStyle = textFarbe;
+      ctx.font = '700 46px sans-serif';
+      ctx.fillText(String(val).slice(0, 18), kx, ky);
+      ctx.fillStyle = mutedFarbe;
+      ctx.font = '400 26px monospace';
+      ctx.fillText(lbl, kx, ky + 38);
+    });
+
+    y += Math.ceil(kacheln.length / 2) * 160 + 40;
+    ctx.beginPath();
+    ctx.moveTo(pad, y);
+    ctx.lineTo(W - pad, y);
+    ctx.stroke();
+
+    // Zusatzzeilen
+    const zeilen = [
+      d.topAutoren[0] ? ['Autor des Jahres', d.topAutoren[0].name] : null,
+      d.schnitt ? ['Ø Bewertung', `${dez(d.schnitt)} ★`] : null,
+      d.lesetage ? ['Erfasste Lesetage', `${zahl(d.lesetage)} Tage`] : null,
+    ].filter(Boolean);
+
+    y += 72;
+    zeilen.forEach(([k, v]) => {
+      ctx.fillStyle = mutedFarbe;
+      ctx.font = '400 30px monospace';
+      ctx.fillText(k, pad, y);
+      ctx.fillStyle = textFarbe;
+      ctx.font = '700 32px sans-serif';
+      const w = ctx.measureText(v).width;
+      ctx.fillText(v, W - pad - w, y);
+      y += 66;
+    });
+  } else if (modus === 'alle') {
+    ctx.fillStyle = textFarbe;
+    ctx.font = '800 66px sans-serif';
+    ctx.fillText(`${d.beendet.length} Titel prägten dein Jahr`, pad, kopfY + 86);
+    ctx.fillStyle = mutedFarbe;
+    ctx.font = '400 28px monospace';
+    ctx.fillText(`${zahl(d.seiten)} Seiten · ${dez(d.hoerStd)} Std. Hörbuch`, pad, kopfY + 136);
+
+    const items = d.beendet.slice(0, 25);
+    const cols = items.length <= 9 ? 3 : items.length <= 16 ? 4 : 5;
+    const gap = 18;
+    const cW = Math.floor((W - pad * 2 - gap * (cols - 1)) / cols);
+    const cH = Math.round(cW * 1.45);
+    const startY = kopfY + 190;
+
+    items.forEach((b, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const cx = pad + col * (cW + gap);
+      const cy = startY + row * (cH + gap);
+      if (cy + cH < H - 100) {
+        zeichneCover(ctx, bilder.get(normalisiereCoverUrl(b.cover)), b, cx, cy, cW, cH, 10);
+      }
+    });
+  } else {
+    // Monat für Monat
+    ctx.fillStyle = textFarbe;
+    ctx.font = '800 64px sans-serif';
+    ctx.fillText('Dein Jahr in Büchern', pad, kopfY + 84);
+    ctx.fillStyle = mutedFarbe;
+    ctx.font = '400 28px monospace';
+    ctx.fillText(`${d.beendet.length} beendete Titel, Monat für Monat`, pad, kopfY + 132);
+
+    const startY = kopfY + 185;
+    const rowH = Math.floor((H - startY - 110) / 12);
+    const cH = Math.min(rowH - 12, 92);
+    const cW = Math.round(cH * 0.68);
+
+    MONAT_KURZ.forEach((name, i) => {
+      const ry = startY + i * rowH;
+      ctx.fillStyle = mutedFarbe;
+      ctx.font = '700 26px monospace';
+      ctx.fillText(name, pad, ry + cH * 0.62);
+
+      const items = d.monateBuecher[i].slice(0, 9);
+      items.forEach((b, j) => {
+        const cx = pad + 100 + j * (cW + 10);
+        if (cx + cW <= W - pad) {
+          zeichneCover(ctx, bilder.get(normalisiereCoverUrl(b.cover)), b, cx, ry, cW, cH, 6);
+        }
+      });
+    });
+  }
+
+  // Fußzeile
+  ctx.fillStyle = mutedFarbe;
+  ctx.font = '700 24px monospace';
+  ctx.fillText('LESELOG', pad, H - 56);
+}
+
+// ---------- Story-Viewer öffnen ----------
+
+export function oeffneWrapped(buecher, jahr, lokalFortschritt = {}) {
+  schliesseWrapped();
+  const d = berechneDaten(buecher, jahr, lokalFortschritt);
+  const folien = baueFolien(d);
+  let idx = 0;
+  let teilModus = 'summary';
+  let teilFormat = 'vollbild';
+  let teilOffen = false;
+
+  const wrap = document.createElement('div');
+  wrap.id = 'wrapped-overlay';
+  wrap.className = 'wr-overlay';
+  wrap.setAttribute('role', 'dialog');
+  wrap.setAttribute('aria-modal', 'true');
+  document.body.append(wrap);
+  aktiverContainer = wrap;
+
+  function render() {
+    if (teilOffen) {
+      wrap.innerHTML = `
+        <div class="wr-share-sheet">
+          <div class="wr-share-top">
+            <button type="button" class="wr-close" id="wr-share-back" aria-label="Zurück">‹</button>
+            <strong>Bild teilen &amp; speichern</strong>
+            <button type="button" class="wr-close" id="wr-close" aria-label="Schließen">×</button>
+          </div>
+          <div class="wr-share-tabs">
+            <button type="button" class="wr-pill ${teilModus === 'summary' ? 'aktiv' : ''}" data-wr-modus="summary">Übersicht</button>
+            <button type="button" class="wr-pill ${teilModus === 'alle' ? 'aktiv' : ''}" data-wr-modus="alle">Alle Titel</button>
+            <button type="button" class="wr-pill ${teilModus === 'monate' ? 'aktiv' : ''}" data-wr-modus="monate">Monate</button>
+          </div>
+          <div class="wr-canvas-wrap">
+            <canvas id="wr-canvas"></canvas>
+          </div>
+          <div class="wr-share-tabs">
+            <button type="button" class="wr-pill ${teilFormat === 'vollbild' ? 'aktiv' : ''}" data-wr-format="vollbild">Vollbild (Story)</button>
+            <button type="button" class="wr-pill ${teilFormat === 'karte' ? 'aktiv' : ''}" data-wr-format="karte">Karte (kompakt)</button>
+          </div>
+          <div class="wr-share-btns">
+            <button type="button" class="wr-action-btn" id="wr-download">Als Bild speichern</button>
+            ${typeof navigator.share === 'function' ? '<button type="button" class="wr-action-btn sekund" id="wr-native-share">Teilen …</button>' : ''}
+          </div>
+        </div>
+      `;
+      const canvas = wrap.querySelector('#wr-canvas');
+      zeichneExportCanvas(canvas, d, teilModus, teilFormat);
+      return;
+    }
+
+    const f = folien[idx];
+    wrap.innerHTML = `
+      <div class="wr-stage ${f.stil}">
+        <div class="wr-bars">
+          ${folien.map((_, i) => `<div class="wr-bar-seg ${i < idx ? 'fertig' : i === idx ? 'aktiv' : ''}"></div>`).join('')}
+        </div>
+        <div class="wr-top-row">
+          <span class="wr-top-lbl">LESELOG RÜCKBLICK ${esc(d.jahrTitel)}</span>
+          <button type="button" class="wr-close" id="wr-close" aria-label="Schließen">×</button>
+        </div>
+        <div class="wr-content">${f.render()}</div>
+        <div class="wr-footer">
+          <button type="button" class="wr-nav-btn" id="wr-prev" ${idx === 0 ? 'disabled' : ''}>‹ Zurück</button>
+          <button type="button" class="wr-share-btn" id="wr-open-share">↗ Teilen / Bild</button>
+          <button type="button" class="wr-nav-btn" id="wr-next">${idx === folien.length - 1 ? 'Fertig' : 'Weiter ›'}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function weiter() {
+    if (idx < folien.length - 1) { idx++; render(); }
+    else schliesseWrapped();
+  }
+  function zurueck() {
+    if (idx > 0) { idx--; render(); }
+  }
+
+  async function canvasAlsBlob() {
+    const canvas = wrap.querySelector('#wr-canvas');
+    if (!canvas) return null;
+    return await new Promise(res => canvas.toBlob(res, 'image/png'));
+  }
+
+  wrap.addEventListener('click', async e => {
+    if (e.target.closest('#wr-close')) { schliesseWrapped(); return; }
+    if (e.target.closest('#wr-share-back')) { teilOffen = false; render(); return; }
+    if (e.target.closest('#wr-prev')) { zurueck(); return; }
+    if (e.target.closest('#wr-next')) { weiter(); return; }
+    if (e.target.closest('#wr-open-share')) {
+      const f = folien[idx];
+      teilModus = f.teilbar || 'summary';
+      teilOffen = true;
+      render();
+      return;
+    }
+    const mBtn = e.target.closest('[data-wr-modus]');
+    if (mBtn) { teilModus = mBtn.dataset.wrModus; render(); return; }
+    const fBtn = e.target.closest('[data-wr-format]');
+    if (fBtn) { teilFormat = fBtn.dataset.wrFormat; render(); return; }
+
+    if (e.target.closest('#wr-download')) {
+      const blob = await canvasAlsBlob();
+      if (!blob) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `leselog-rueckblick-${d.jahr}-${teilModus}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      return;
+    }
+
+    if (e.target.closest('#wr-native-share')) {
+      const blob = await canvasAlsBlob();
+      if (!blob) return;
+      const file = new File([blob], `leselog-rueckblick-${d.jahr}.png`, { type: 'image/png' });
+      try {
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: `Leselog Rückblick ${d.jahrTitel}` });
+          return;
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+      // Fallback: herunterladen
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `leselog-rueckblick-${d.jahr}-${teilModus}.png`;
+      a.click();
+      return;
+    }
+
+    // Tippen links/rechts auf der Story-Fläche zum Blättern
+    if (!teilOffen && !e.target.closest('button')) {
+      const rect = wrap.getBoundingClientRect();
+      const relX = (e.clientX - rect.left) / rect.width;
+      if (relX < 0.3) zurueck();
+      else weiter();
+    }
+  });
+
+  // Wisch-Geste (Swipe links/rechts)
+  let touchStartX = 0;
+  wrap.addEventListener('touchstart', e => {
+    touchStartX = e.changedTouches[0]?.clientX || 0;
+  }, { passive: true });
+  wrap.addEventListener('touchend', e => {
+    if (teilOffen) return;
+    const dx = (e.changedTouches[0]?.clientX || 0) - touchStartX;
+    if (Math.abs(dx) > 55) {
+      if (dx < 0) weiter();
+      else zurueck();
+    }
+  }, { passive: true });
+
+  keyHandler = e => {
+    if (e.key === 'Escape') {
+      if (teilOffen) { teilOffen = false; render(); }
+      else schliesseWrapped();
+    } else if (!teilOffen && e.key === 'ArrowRight') {
+      weiter();
+    } else if (!teilOffen && e.key === 'ArrowLeft') {
+      zurueck();
+    }
+  };
+  document.addEventListener('keydown', keyHandler);
+
+  render();
+}
+
+export function schliesseWrapped() {
+  if (keyHandler) {
+    document.removeEventListener('keydown', keyHandler);
+    keyHandler = null;
+  }
+  if (aktiverContainer) {
+    aktiverContainer.remove();
+    aktiverContainer = null;
+  }
+}

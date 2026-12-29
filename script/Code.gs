@@ -194,6 +194,7 @@ function doGet(e) {
           notizen: getDisp_(disp, idx, 'Notizen'),
           cover: getDisp_(disp, idx, 'Cover'),
           releasedatum: leseDatum_(getVal_(row, idx, 'Releasedatum'), getDisp_(disp, idx, 'Releasedatum')),
+          fortschritt: getDisp_(disp, idx, 'Fortschritt'),
         });
       }
     });
@@ -295,6 +296,15 @@ function speichereBuch_(buch) {
     info.spalten['Releasedatum'] = neueSp;
     info.letzteSpalte = neueSp;
   }
+  if (buch.fortschritt && !info.spalten['Fortschritt']) {
+    const neueSp = info.letzteSpalte + 1;
+    const quellSp = info.letzteSpalte;
+    const kopfZelle = blatt.getRange(info.kopfZeile, neueSp);
+    blatt.getRange(info.kopfZeile, quellSp).copyFormatToRange(blatt, neueSp, neueSp, info.kopfZeile, info.kopfZeile);
+    kopfZelle.setValue('Fortschritt');
+    info.spalten['Fortschritt'] = neueSp;
+    info.letzteSpalte = neueSp;
+  }
 
   let zeile = Number(buch.zeile);
   if (!zeile || zeile <= info.kopfZeile) {
@@ -325,6 +335,9 @@ function speichereBuch_(buch) {
   if (info.spalten['Releasedatum']) {
     felder['Releasedatum'] = buch.releasedatum || '';
   }
+  if (info.spalten['Fortschritt']) {
+    felder['Fortschritt'] = buch.fortschritt || '';
+  }
 
   schreibeFelder_(blatt, info, zeile, felder);
   return { ok: true, jahr: jahr, zeile: zeile };
@@ -347,11 +360,14 @@ function aktualisiereFelder_(jahr, zeile, felder) {
     releasedatum: 'Releasedatum',
     notizen: 'Notizen',
     cover: 'Cover',
+    fortschritt: 'Fortschritt',
+    seiten: 'Seitenanzahl',
+    dauer: 'Dauer (HH:MM:SS)',
   };
   const zuSchreiben = {};
   Object.keys(felder).forEach(k => {
     const spName = mapping[k] || k;
-    if ((spName === 'Cover' || spName === 'Releasedatum') && felder[k] && !info.spalten[spName]) {
+    if ((spName === 'Cover' || spName === 'Releasedatum' || spName === 'Fortschritt') && felder[k] && !info.spalten[spName]) {
       const neueSp = info.letzteSpalte + 1;
       blatt.getRange(info.kopfZeile, info.letzteSpalte).copyFormatToRange(blatt, neueSp, neueSp, info.kopfZeile, info.kopfZeile);
       blatt.getRange(info.kopfZeile, neueSp).setValue(spName);
