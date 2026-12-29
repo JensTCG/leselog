@@ -2090,6 +2090,43 @@ main {
   white-space: nowrap;
 }
 
+/* Leserhythmus & Sterne-Verteilung in Statistik */
+.rhythmus-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.rhythmus-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rhythmus-grid strong {
+  font: 700 20px var(--mono);
+  color: var(--accent);
+}
+.sterne-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sterne-zeile {
+  display: grid;
+  grid-template-columns: 74px 1fr 44px;
+  gap: 10px;
+  align-items: center;
+}
+.sterne-lbl {
+  font-size: 13px;
+  color: var(--accent);
+  letter-spacing: 1px;
+}
+.sterne-leer { color: var(--muted); opacity: .4; }
+.sterne-pct {
+  text-align: right;
+  font: 700 12px var(--mono);
+}
+
 .wrapped-banner {
   width: 100%;
   border: 2px solid var(--accent);

@@ -135,6 +135,41 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
   const topGenres = zaehle(beendet.flatMap(b => b.genre.split('/').map(s => s.trim())));
   const topAutoren = zaehle(beendet.map(b => b.autor));
 
+  // Aktive Lesetage & längster Streak (aus Start-/Enddatum + Fortschritts-Logbuch)
+  const tageSet = new Set();
+  liste.forEach(b => {
+    if (b.startdatum) tageSet.add(b.startdatum);
+    if (b.enddatum) tageSet.add(b.enddatum);
+    const f = holeFortschritt(b, lokalFortschritt);
+    if (f?.log?.length) {
+      f.log.forEach(e => {
+        if (e.d && (jahr === 'alle' || e.d.startsWith(jahr))) tageSet.add(e.d);
+      });
+    }
+  });
+  const sortierteTage = [...tageSet].sort();
+  let besterStreak = 0;
+  let aktStreak = 0;
+  let prevMs = null;
+  sortierteTage.forEach(iso => {
+    const ms = new Date(iso + 'T00:00:00').getTime();
+    if (isNaN(ms)) return;
+    if (prevMs !== null && Math.round((ms - prevMs) / 86400000) === 1) {
+      aktStreak++;
+    } else {
+      aktStreak = 1;
+    }
+    if (aktStreak > besterStreak) besterStreak = aktStreak;
+    prevMs = ms;
+  });
+
+  // Sterne-Verteilung (5★ bis 1★)
+  const sterneGesamt = Math.max(1, bewertet.length);
+  const sterneVerteilung = [5, 4, 3, 2, 1].map(s => {
+    const n = bewertet.filter(b => Math.round(b.bewertung) === s).length;
+    return { sterne: s, n, pct: bewertet.length ? Math.round((n / sterneGesamt) * 100) : 0 };
+  });
+
   // Ø Lesedauer pro beendetem Titel (Startdatum → Enddatum)
   const leseTageListe = beendet.map(b => {
     if (!b.startdatum || !b.enddatum) return null;
@@ -376,6 +411,41 @@ export function renderStatistik(buecher, jahr, optionen = {}) {
         <tr><th>Kürzestes Hörbuch</th><td>${kuerzestesHoerbuch ? `${minZuHm(kuerzestesHoerbuch.dauerMinuten)} Std. <span class="klein">(${esc(kuerzestesHoerbuch.titel)})</span>` : '–'}</td></tr>
       </table>
     </div>
+
+    ${(schnittTage > 0 || sortierteTage.length > 0) ? `
+      <div class="stat-box">
+        <h3>Leserhythmus</h3>
+        <div class="rhythmus-grid">
+          <div>
+            <strong>${zahl(sortierteTage.length)}</strong>
+            <span class="klein">Aktive Tage</span>
+          </div>
+          <div>
+            <strong>${zahl(besterStreak)} ${besterStreak === 1 ? 'Tag' : 'Tage'}</strong>
+            <span class="klein">Längster Streak</span>
+          </div>
+          <div>
+            <strong>${schnittTage ? dez(schnittTage) + ' T.' : '–'}</strong>
+            <span class="klein">Ø pro Titel</span>
+          </div>
+        </div>
+      </div>
+    ` : ''}
+
+    ${bewertet.length ? `
+      <div class="stat-box">
+        <h3>Bewertungen <span class="klein">(Ø ${dez(schnitt)} ★)</span></h3>
+        <div class="sterne-liste">
+          ${sterneVerteilung.map(st => `
+            <div class="sterne-zeile">
+              <span class="sterne-lbl">${'★'.repeat(st.sterne)}<span class="sterne-leer">${'☆'.repeat(5 - st.sterne)}</span></span>
+              <div class="balken-spur"><div class="balken-fuell ${st.n > 0 ? 'akzent' : ''}" style="width:${st.pct}%"></div></div>
+              <strong class="sterne-pct">${st.pct} %</strong>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : ''}
 
     ${topGenres.length ? `<div class="stat-box">
       <h3>Top Genres</h3>
