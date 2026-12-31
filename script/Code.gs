@@ -4,7 +4,7 @@
 
 const FORMEL_SPALTEN = ['Dauer (Minuten)'];
 const GEMERKTE_SYNC_IDS = 200;
-const APP_URL_STANDARD = 'https://jenstcg.github.io/leselog/';
+const APP_URL_STANDARD = 'https://nurjens.github.io/leselog/';
 const URL_MUSTER = /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/;
 const ZEITZONE = 'Europe/Berlin';
 

@@ -21,7 +21,7 @@
 4. Am Handy über „Teilen → Zum Home-Bildschirm“ (iOS) bzw. „App installieren“ (Android) auf den Homescreen legen.
 
 ## 4. App online stellen (GitHub Pages)
-1. Neues öffentliches Repository `leselog` auf GitHub anlegen (z. B. unter `JensTCG/leselog`).
+1. Neues öffentliches Repository `leselog` auf GitHub anlegen (z. B. unter `nurjens/leselog`).
 2. Diesen Ordner dorthin pushen.
 3. In den GitHub-Repository-Einstellungen unter **Pages** als Quelle den Branch `main` und den Ordner **`/docs`** wählen.
-4. Nach 1–2 Minuten ist die App unter `https://jenstcg.github.io/leselog/` erreichbar.
+4. Nach 1–2 Minuten ist die App unter `https://nurjens.github.io/leselog/` erreichbar.

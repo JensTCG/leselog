@@ -10,7 +10,7 @@ Nutzer ist kein Programmierer: Schritte, die er selbst machen muss, kurz und auf
 ## Aufbau
 - `script/` – Google Apps Script an der Tabelle „Buch App“ / „Leselog“ (mit `npx clasp push` hochladen).
 - `docs/` – App, einfaches HTML/CSS/JS (ES-Module) ohne Build-Schritt, GitHub Pages.
-- Speicher-Präfix: `leselog.` in `localStorage` und `leselog-` im Service Worker (teilt sich auf `jenstcg.github.io` den Ursprung mit Podboard und Sammlung).
+- Speicher-Präfix: `leselog.` in `localStorage` und `leselog-` im Service Worker (teilt sich auf `nurjens.github.io` den Ursprung mit Podboard und Sammlung).
 - Tabelle: Spalte `Dauer (Minuten)` enthält eine Formel (`=IF(ISBLANK(L5); ""; ROUND(L5*1440; 0))`) und darf vom Script nie überschrieben werden.
 
 ## Neue App-Version
